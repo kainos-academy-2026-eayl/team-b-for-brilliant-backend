@@ -210,6 +210,8 @@ jobs:
       TF_VAR_environment: dev
       TF_IN_AUTOMATION: "true"
       TF_INPUT: "false"
+      ENVIRONMENT: dev
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -243,7 +245,12 @@ jobs:
             );
 
       - name: Initialize Terraform
-        run: terraform init -input=false -backend-config=use_cli=false
+        run: terraform init -input=false -backend-config=use_cli=false -backend-config=env/${ENVIRONMENT}.backend.hcl
+
+      - name: Check state key matches environment
+        run: |
+          key=$(jq -r .backend.config.key .terraform/terraform.tfstate)
+          [[ "$key" == *"-${ENVIRONMENT}.tfstate" ]] || { echo "::error::Wrong state key $key"; exit 1; }
 
       - name: Validate Terraform
         run: terraform validate
@@ -336,6 +343,7 @@ jobs:
       TF_VAR_environment: dev
       TF_IN_AUTOMATION: "true"
       TF_INPUT: "false"
+      ENVIRONMENT: dev
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -344,6 +352,7 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ needs.terraform-plan.outputs.terraform-version }}
+          terraform_wrapper: false
 
       - name: Download Terraform plan
         uses: actions/download-artifact@v4
@@ -352,9 +361,27 @@ jobs:
           path: my-infrastructure
 
       - name: Initialize Terraform
-        run: terraform init -input=false -backend-config=use_cli=false -lockfile=readonly
+        run: terraform init -input=false -backend-config=use_cli=false -backend-config=env/${ENVIRONMENT}.backend.hcl -lockfile=readonly
 
       - name: Apply Terraform plan
         run: terraform apply -input=false -lock-timeout=5m tfplan
+
+      - name: Write release manifest
+        run: |
+          jq -n \
+            --arg commit   "$GITHUB_SHA" \
+            --arg backend  "$(terraform output -raw backend_image)" \
+            --arg frontend "$(terraform output -raw frontend_image)" \
+            --arg database "$(terraform output -raw database_image)" \
+            '{commit:$commit, backend_image:$backend, frontend_image:$frontend, database_image:$database}' \
+            > release.json
+          cat release.json
+
+      - name: Upload release manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest
+          path: my-infrastructure/release.json
+          retention-days: 90
 
 # Comment for another commit test
