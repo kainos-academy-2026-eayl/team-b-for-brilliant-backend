@@ -26,7 +26,7 @@ locals {
 }
 
 moved {
-  from = module.resource_group.azurerm_resource_group
+  from = azurerm_resource_group.this
   to   = azurerm_resource_group.backend
 }
 
