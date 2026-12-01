@@ -35,6 +35,22 @@ If the frontend repository is private, configure the backend repository's
 `FRONTEND_REPO_TOKEN` Actions secret with a token that can read the frontend
 repository's contents. Otherwise, checkout uses the default GitHub token.
 
+## Container Apps logs
+
+Terraform configures a Log Analytics workspace for the Container Apps
+environment, with 30 days of retention. For dev, the workspace is named
+`law-brilliant-backend-dev`. It collects container console and platform
+system logs from apps in that environment. In Azure Portal, open the workspace
+and select **Logs** to query `ContainerAppConsoleLogs_CL` and
+`ContainerAppSystemLogs_CL`.
+
+Review the Terraform plan before applying it, especially any changes to the
+existing Container Apps environment. The Postgres container has no persistent
+storage, so replacing or restarting it can lose data. Log ingestion and
+retention can incur charges. Avoid logging sensitive data: the development
+email sender prints verification links and must not be used where those links
+or recipient addresses should remain private.
+
 ## Admin product editor API
 
 All `/admin/products` routes require a valid bearer token with admin access
