@@ -52,3 +52,8 @@ variable "key_vault_purge_protection_enabled" {
   type        = bool
   default     = false
 }
+
+variable "acr_name" {
+  description = "Name of the existing Azure Container Registry the identity pulls images from."
+  type        = string
+}
