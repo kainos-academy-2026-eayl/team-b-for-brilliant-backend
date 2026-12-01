@@ -10,7 +10,7 @@ on:
 
 permissions:
   contents: read
-  actions: read        # needed to download an artifact from another run
+  actions: read
   id-token: write
 
 concurrency:
