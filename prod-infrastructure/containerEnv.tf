@@ -12,4 +12,11 @@ resource "azurerm_container_app_environment" "backend" {
     Environment = var.environment
     Project     = "brilliant-backend"
   }
+
+  workload_profile {
+  maximum_count         = 0
+  minimum_count         = 0
+  name                  = "Consumption"
+  workload_profile_type = "Consumption"
+  }
 }
