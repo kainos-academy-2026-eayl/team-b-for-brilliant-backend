@@ -47,6 +47,19 @@ Run **Promote to Prod** manually in two stages:
    Leave `dev_run_id` empty. This applies the saved plan using its exact Git
    commit, Terraform version, and provider lockfile; it does not re-plan.
 
+For a production preview, add the exact label `production` to a pull request
+from this repository. Backend CI runs **Terraform Plan Prod** directly using
+the pull request's Terraform configuration, production state and variable
+file, and the newest tagged images in the ACR `backend`, `frontend`, and
+`database` repositories, selected by creation time and pinned by digest.
+Review the plan in that CI job's logs. This job does not require a release
+manifest, call **Promote to Prod**, or apply anything. Its preview is separate
+from the saved-plan promotion flow above. Fork pull requests do not trigger
+this job.
+
+The Azure identity used by CI must allow GitHub OIDC authentication for pull
+request runs, as well as access to production state and ACR image metadata.
+
 The plan artifact expires after one day. If it expires or Terraform rejects it
 because the state has changed, create and review a new plan. Runs created before
 this two-stage workflow do not contain the required plan metadata.
