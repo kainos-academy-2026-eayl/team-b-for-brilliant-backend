@@ -12,7 +12,11 @@ on:
           - plan
           - apply
       dev_run_id:
-        description: "For plan: Backend CI run ID whose dev deployment was tested"
+        description: "For plan: Backend CI run ID whose dev deployment was tested, or a previous Promote to Prod apply run ID to roll back to"
+        required: false
+        type: string
+      rollback_tag:
+        description: "For plan (instead of dev_run_id): prod release tag recorded in ACR to roll back to, e.g. prod-123456789"
         required: false
         type: string
       plan_run_id:
@@ -49,19 +53,56 @@ jobs:
     if: inputs.action == 'plan'
     runs-on: ubuntu-latest
     steps:
-      - name: Validate dev run ID
+      - name: Validate release source
         env:
           DEV_RUN_ID: ${{ inputs.dev_run_id }}
+          ROLLBACK_TAG: ${{ inputs.rollback_tag }}
         run: |
-          [[ "$DEV_RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Provide dev_run_id when action is plan"; exit 1; }
+          if [[ -n "$DEV_RUN_ID" && -n "$ROLLBACK_TAG" ]]; then
+            echo "::error::Provide either dev_run_id or rollback_tag, not both"; exit 1
+          elif [[ -n "$ROLLBACK_TAG" ]]; then
+            [[ "$ROLLBACK_TAG" =~ ^prod-[1-9][0-9]*$ ]] || { echo "::error::rollback_tag must look like prod-<run_id>"; exit 1; }
+          else
+            [[ "$DEV_RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Provide dev_run_id or rollback_tag when action is plan"; exit 1; }
+          fi
 
-      - name: Download release manifest from the tested dev run
+      - name: Download release manifest from the given run
+        if: inputs.dev_run_id != ''
         uses: actions/download-artifact@v4
         with:
           name: release-manifest
           run-id: ${{ inputs.dev_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/release
+
+      - name: Log in to Azure
+        if: inputs.rollback_tag != ''
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.SUBSCRIPTION_ID }}
+
+      - name: Log in to ACR
+        if: inputs.rollback_tag != ''
+        run: az acr login --name "${{ vars.ACR_LOGIN_NAME }}"
+
+      - uses: oras-project/setup-oras@v1
+        if: inputs.rollback_tag != ''
+
+      - name: Pull release record from ACR
+        if: inputs.rollback_tag != ''
+        env:
+          REGISTRY: ${{ vars.ACR_LOGIN_NAME }}
+          ROLLBACK_TAG: ${{ inputs.rollback_tag }}
+        run: |
+          set -euo pipefail
+          oras pull "$REGISTRY/releases:$ROLLBACK_TAG" --output "$RUNNER_TEMP/release"
+          # Fail now rather than at apply time if any recorded image has been deleted
+          for image in $(jq -r '.backend_image, .frontend_image, .database_image' "$RUNNER_TEMP/release/release.json"); do
+            oras manifest fetch --descriptor "$REGISTRY/$image" > /dev/null \
+              || { echo "::error::Image $image no longer exists in ACR"; exit 1; }
+          done
 
       - name: Read manifest
         id: manifest
@@ -213,3 +254,61 @@ jobs:
       - name: Apply the reviewed plan
         working-directory: my-infrastructure
         run: terraform apply -input=false -lock-timeout=5m tfplan
+
+      - name: Write prod release manifest
+        working-directory: my-infrastructure
+        env:
+          COMMIT: ${{ steps.metadata.outputs.commit }}
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg commit   "$COMMIT" \
+            --arg backend  "$(terraform output -raw backend_image)" \
+            --arg frontend "$(terraform output -raw frontend_image)" \
+            --arg database "$(terraform output -raw database_image)" \
+            --arg run_id   "$GITHUB_RUN_ID" \
+            '{commit:$commit, backend_image:$backend, frontend_image:$frontend, database_image:$database, run_id:$run_id}' \
+            > release.json
+          cat release.json
+
+      # Same artifact name as dev, so this run ID can be passed as dev_run_id to roll back
+      - name: Upload prod release manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest
+          path: my-infrastructure/release.json
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Log in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.SUBSCRIPTION_ID }}
+
+      - name: Log in to ACR
+        run: az acr login --name "${{ vars.ACR_LOGIN_NAME }}"
+
+      - uses: oras-project/setup-oras@v1
+
+      - name: Record release in ACR
+        working-directory: my-infrastructure
+        env:
+          REGISTRY: ${{ vars.ACR_LOGIN_NAME }}
+        run: |
+          set -euo pipefail
+          tag="prod-$GITHUB_RUN_ID"
+          # Tag each promoted digest so the release stays identifiable after artifacts expire
+          for image in $(jq -r '.backend_image, .frontend_image, .database_image' release.json); do
+            oras tag "$REGISTRY/$image" "$tag"
+          done
+          oras push "$REGISTRY/releases:$tag" \
+            --artifact-type application/vnd.brilliant.release.v1+json \
+            release.json:application/json
+          {
+            echo "## Production release recorded"
+            echo "Release tag: \`$tag\`"
+            echo "To roll back to this release later, run Promote to Prod with action=plan and either"
+            echo "dev_run_id=$GITHUB_RUN_ID (within 90 days) or rollback_tag=$tag (any time)."
+          } >> "$GITHUB_STEP_SUMMARY"
