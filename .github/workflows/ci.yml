@@ -142,10 +142,11 @@ jobs:
         with:
           command: compare
           image: local://backend
+          organization: ${{ vars.DOCKER_ORGANIZATION || secrets.DOCKER_USER }}
           to-env: production
           ignore-unchanged: true
           only-severities: critical,high
-          exit-code: true
+          exit-on: vulnerability
           write-comment: false
 
       - name: Check frontend health
