@@ -28,7 +28,6 @@ variable "location" {
 variable "environment" {
   description = "Deployment environment used to tag the resource group."
   type        = string
-  default     = "dev"
 
   validation {
     condition     = contains(["dev", "test", "prod"], var.environment)

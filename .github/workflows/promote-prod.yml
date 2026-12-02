@@ -1,0 +1,215 @@
+name: Promote to Prod
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Create a plan or apply a previously reviewed plan"
+        required: true
+        type: choice
+        default: plan
+        options:
+          - plan
+          - apply
+      dev_run_id:
+        description: "For plan: Backend CI run ID whose dev deployment was tested"
+        required: false
+        type: string
+      plan_run_id:
+        description: "For apply: Promote to Prod run ID containing the reviewed plan"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+concurrency:
+  group: terraform-backend-prod
+  cancel-in-progress: false
+
+env:
+  ENVIRONMENT: prod
+  TF_VAR_environment: prod
+  ARM_USE_OIDC: "true"
+  ARM_USE_CLI: "false"
+  ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.SUBSCRIPTION_ID }}
+  TF_VAR_subscription_id: ${{ secrets.SUBSCRIPTION_ID }}
+  TF_VAR_acr_name: ${{ vars.ACR_NAME }}
+  TF_VAR_acr_resource_group_name: ${{ vars.RESOURCE_GROUP_NAME }}
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  plan:
+    name: Terraform Plan Prod
+    if: inputs.action == 'plan'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate dev run ID
+        env:
+          DEV_RUN_ID: ${{ inputs.dev_run_id }}
+        run: |
+          [[ "$DEV_RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Provide dev_run_id when action is plan"; exit 1; }
+
+      - name: Download release manifest from the tested dev run
+        uses: actions/download-artifact@v4
+        with:
+          name: release-manifest
+          run-id: ${{ inputs.dev_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/release
+
+      - name: Read manifest
+        id: manifest
+        run: |
+          set -euo pipefail
+          m="$RUNNER_TEMP/release/release.json"
+          cat "$m"
+
+          # All four fields must exist and be non-empty strings
+          jq -e '
+            [.commit, .backend_image, .frontend_image, .database_image]
+            | all(type == "string" and length > 0)
+          ' "$m" > /dev/null || { echo "::error::Release manifest is missing a field"; exit 1; }
+
+          # Images must be pinned by digest, never a moving tag
+          jq -e '
+            [.backend_image, .frontend_image, .database_image]
+            | all(test("@sha256:[0-9a-f]{64}$"))
+          ' "$m" > /dev/null || { echo "::error::Images must be pinned as repo@sha256:<digest>"; exit 1; }
+
+          echo "commit=$(jq -r .commit "$m")" >> "$GITHUB_OUTPUT"
+          jq -r '"TF_VAR_backend_image=\(.backend_image)",
+                 "TF_VAR_frontend_image=\(.frontend_image)",
+                 "TF_VAR_database_image=\(.database_image)"' "$m" >> "$GITHUB_ENV"
+
+      - name: Check out the exact commit dev was deployed from
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.manifest.outputs.commit }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Record Terraform version
+        id: terraform-version
+        run: echo "version=$(terraform version -json | jq -r '.terraform_version')" >> "$GITHUB_OUTPUT"
+
+      - name: Initialize Terraform (prod state)
+        working-directory: my-infrastructure
+        run: terraform init -input=false -backend-config=use_cli=false -backend-config=env/${ENVIRONMENT}.backend.hcl
+
+      - name: Check state key matches environment
+        working-directory: my-infrastructure
+        run: |
+          key=$(jq -r .backend.config.key .terraform/terraform.tfstate)
+          [[ "$key" == *"-${ENVIRONMENT}.tfstate" ]] || { echo "::error::Wrong state key $key"; exit 1; }
+
+      - name: Plan Terraform
+        working-directory: my-infrastructure
+        run: terraform plan -input=false -lock-timeout=5m -var-file=env/${ENVIRONMENT}.tfvars -out=tfplan
+
+      - name: Save plan metadata
+        env:
+          TERRAFORM_VERSION: ${{ steps.terraform-version.outputs.version }}
+        run: |
+          jq -n \
+            --arg commit "$(git rev-parse HEAD)" \
+            --arg terraform_version "$TERRAFORM_VERSION" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg environment "$ENVIRONMENT" \
+            '{commit: $commit, terraform_version: $terraform_version, run_id: $run_id, environment: $environment}' \
+            > my-infrastructure/plan-metadata.json
+          {
+            echo "## Production plan ready for review"
+            echo "Review the Plan Terraform step before applying."
+            echo "To apply this saved plan, run this workflow again with action=apply and plan_run_id=$GITHUB_RUN_ID."
+            echo "The plan artifact expires after one day. No resources were applied by this run."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload prod plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-prod-plan
+          path: |
+            my-infrastructure/tfplan
+            my-infrastructure/.terraform.lock.hcl
+            my-infrastructure/plan-metadata.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  apply:
+    name: Terraform Apply Prod
+    if: inputs.action == 'apply'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate plan run
+        uses: actions/github-script@v7
+        env:
+          PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+        with:
+          script: |
+            const runId = process.env.PLAN_RUN_ID;
+            if (!/^[1-9][0-9]*$/.test(runId) || !Number.isSafeInteger(Number(runId))) {
+              core.setFailed('Provide a valid plan_run_id when action is apply');
+              return;
+            }
+            const [source, current] = await Promise.all([
+              github.rest.actions.getWorkflowRun({ ...context.repo, run_id: Number(runId) }),
+              github.rest.actions.getWorkflowRun({ ...context.repo, run_id: context.runId }),
+            ]);
+            if (source.data.workflow_id !== current.data.workflow_id ||
+                source.data.event !== 'workflow_dispatch' ||
+                source.data.status !== 'completed' ||
+                source.data.conclusion !== 'success') {
+              core.setFailed('The plan must come from a successful completed run of this workflow');
+            }
+
+      - name: Download reviewed prod plan
+        uses: actions/download-artifact@v4
+        with:
+          name: terraform-prod-plan
+          run-id: ${{ inputs.plan_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/prod-plan
+
+      - name: Read plan metadata
+        id: metadata
+        env:
+          PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+        run: |
+          set -euo pipefail
+          m="$RUNNER_TEMP/prod-plan/plan-metadata.json"
+          jq -e --arg run_id "$PLAN_RUN_ID" --arg environment "$ENVIRONMENT" '
+            .run_id == $run_id and .environment == $environment
+            and (.commit | type == "string" and test("^[0-9a-f]{40}$"))
+            and (.terraform_version | type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+([+-][0-9A-Za-z.-]+)?$"))
+          ' "$m" > /dev/null || { echo "::error::Invalid production plan metadata; create a new plan"; exit 1; }
+          echo "commit=$(jq -r .commit "$m")" >> "$GITHUB_OUTPUT"
+          echo "terraform-version=$(jq -r .terraform_version "$m")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.metadata.outputs.commit }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ steps.metadata.outputs.terraform-version }}
+          terraform_wrapper: false
+
+      - name: Restore reviewed plan and provider lockfile
+        run: cp "$RUNNER_TEMP/prod-plan/tfplan" "$RUNNER_TEMP/prod-plan/.terraform.lock.hcl" my-infrastructure/
+
+      - name: Initialize Terraform (prod state)
+        working-directory: my-infrastructure
+        run: terraform init -input=false -backend-config=use_cli=false -backend-config=env/${ENVIRONMENT}.backend.hcl -lockfile=readonly
+
+      - name: Apply the reviewed plan
+        working-directory: my-infrastructure
+        run: terraform apply -input=false -lock-timeout=5m tfplan

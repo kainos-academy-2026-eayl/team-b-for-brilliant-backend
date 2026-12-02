@@ -35,6 +35,39 @@ If the frontend repository is private, configure the backend repository's
 `FRONTEND_REPO_TOKEN` Actions secret with a token that can read the frontend
 repository's contents. Otherwise, checkout uses the default GitHub token.
 
+## Production promotion
+
+Run **Promote to Prod** manually in two stages:
+
+1. Select `action: plan` and enter the tested Backend CI `dev_run_id`. Leave
+   `plan_run_id` empty. This creates a production plan without applying it.
+2. Review the **Plan Terraform** step in that run, especially deletions and
+   replacements. Note the promotion run ID shown in its summary.
+3. Run **Promote to Prod** again with `action: apply` and that `plan_run_id`.
+   Leave `dev_run_id` empty. This applies the saved plan using its exact Git
+   commit, Terraform version, and provider lockfile; it does not re-plan.
+
+For a production preview, add both `Deployment` and `production` labels to a
+pull request targeting `main` from this repository, in either order. After the
+image-publishing job and **Terraform Plan Dev** succeed, Backend CI runs
+**Terraform Plan Prod** directly using
+the pull request's Terraform configuration, production state and variable
+file, and the newest tagged images in the ACR `backend`, `frontend`, and
+`database` repositories, selected by creation time and pinned by digest.
+Review the plan in that CI job's logs. This job does not require a release
+manifest, call **Promote to Prod**, or apply anything. Its preview is separate
+from the saved-plan promotion flow above. Fork pull requests do not trigger
+this job.
+
+The Azure identity used by CI must allow GitHub OIDC authentication for pull
+request runs, as well as access to production state and ACR image metadata.
+
+The plan artifact expires after one day. If it expires or Terraform rejects it
+because the state has changed, create and review a new plan. Runs created before
+this two-stage workflow do not contain the required plan metadata.
+Plan artifacts can contain sensitive values; restrict repository Actions access.
+Starting an apply run is the manual approval; no GitHub environment is required.
+
 ## Container Apps logs
 
 Terraform configures a Log Analytics workspace for the Container Apps
