@@ -98,6 +98,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      pull-requests: write
     defaults:
       run:
         working-directory: team-b-for-brilliant-backend
@@ -128,13 +129,35 @@ jobs:
         run: docker compose up --build --wait --wait-timeout 120
 
       - name: Authenticate to Docker
+        id: docker-login
         if: >-
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          (github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: ${{ github.event_name == 'push' }}
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_USER }}
           password: ${{ secrets.DOCKER_PAT }}
+
+      - name: Docker Scout recommendations
+        id: scout-recommendations
+        if: steps.docker-login.outcome == 'success'
+        continue-on-error: true
+        uses: docker/scout-action@v1
+        with:
+          command: recommendations
+          image: local://backend
+          summary: true
+          write-comment: ${{ github.event_name == 'pull_request' }}
+
+      - name: Report unavailable Scout recommendations
+        if: >-
+          steps.docker-login.outcome == 'failure' ||
+          steps.scout-recommendations.outcome == 'failure'
+        run: |
+          echo "::warning::Docker Scout recommendations could not be generated; check the preceding step logs."
+          echo "Docker Scout recommendations could not be generated; check the preceding step logs." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Log in to Azure
         if: >-

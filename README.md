@@ -33,6 +33,9 @@ image creation time and pinned by digest. This is a dev registry baseline, not
 necessarily the image deployed to production. The Azure identity used by CI
 must allow OIDC login for pull requests and have permission to list and pull
 images from that registry. Docker Hub credentials are also required for Scout.
+Scout posts base-image update recommendations to same-repository pull requests
+and includes them in the Actions job summary for pushes to `main`. Recommendation
+generation is advisory; failures are reported in the job summary and logs.
 
 For local full-stack startup, clone the frontend repository beside this one,
 run `npm ci && npm run build` in the backend, set `JWT_SECRET` and `COOKIE_SECRET`
