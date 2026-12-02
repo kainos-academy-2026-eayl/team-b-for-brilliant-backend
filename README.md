@@ -68,6 +68,26 @@ this two-stage workflow do not contain the required plan metadata.
 Plan artifacts can contain sensitive values; restrict repository Actions access.
 Starting an apply run is the manual approval; no GitHub environment is required.
 
+### Rollback
+
+Every successful prod apply records what it deployed in two places:
+
+- a `release-manifest` artifact on the apply run, kept for 90 days
+- in ACR, the promoted images are tagged `prod-<run_id>`, and the
+  manifest is pushed to the `releases` repository as `releases:prod-<run_id>`,
+  which does not expire
+
+The apply run's summary shows its release tag. To roll back, run **Promote to
+Prod** with `action: plan` and either `dev_run_id` set to the earlier apply run
+ID (within 90 days) or `rollback_tag` set to its release tag, such as
+`prod-123456789`. Provide only one. Then review and apply the plan as normal.
+
+A rollback checks out the release's original commit, so it also reverts
+Terraform changes made since then; check the plan for deletions. Database data
+and schema changes are not rolled back. The Azure identity needs push access to
+ACR (AcrPush) to record releases, and ACR cleanup policies must not delete
+`prod-*` tags.
+
 ## Container Apps logs
 
 Terraform configures a Log Analytics workspace for the Container Apps
