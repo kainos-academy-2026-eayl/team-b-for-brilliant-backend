@@ -2,7 +2,6 @@ terraform {
   backend "azurerm" {
     storage_account_name = "teamb4brilliant"
     container_name       = "tfstate"
-    key                  = "brilliant-backend-dev.tfstate"
 
     use_azuread_auth = true
     use_cli          = true
@@ -27,7 +26,7 @@ locals {
 }
 
 moved {
-  from = module.resource_group.azurerm_resource_group.this
+  from = azurerm_resource_group.this
   to   = azurerm_resource_group.backend
 }
 

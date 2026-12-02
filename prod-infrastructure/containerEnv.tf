@@ -1,7 +1,7 @@
 resource "azurerm_container_app_environment" "backend" {
   name                = "cae-team-b-brilliant-${var.environment}"
-  location            = azurerm_resource_group.this.location
-  resource_group_name = azurerm_resource_group.this.name
+  location            = azurerm_resource_group.backend.location
+  resource_group_name = azurerm_resource_group.backend.name
 
   identity {
     type         = "UserAssigned"
@@ -11,5 +11,12 @@ resource "azurerm_container_app_environment" "backend" {
   tags = {
     Environment = var.environment
     Project     = "brilliant-backend"
+  }
+
+  workload_profile {
+  maximum_count         = 0
+  minimum_count         = 0
+  name                  = "Consumption"
+  workload_profile_type = "Consumption"
   }
 }

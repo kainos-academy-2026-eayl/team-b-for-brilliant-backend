@@ -29,9 +29,15 @@ output "key_vault_uri" {
 }
 
 output "identity_client_id" { 
-  value = azurerm_user_assigned_identity.apps.client_id 
+  description = "Client ID of the backend user-assigned managed identity."
+  value       = azurerm_user_assigned_identity.apps.client_id 
 }
 
 output "identity_principal_id" { 
-  value = azurerm_user_assigned_identity.apps.principal_id 
+  description = "Principal ID of the backend user-assigned managed identity."
+  value       = azurerm_user_assigned_identity.apps.principal_id 
 }
+
+output "backend_image"  { value = var.backend_image }
+output "frontend_image" { value = var.frontend_image }
+output "database_image" { value = var.database_image }
