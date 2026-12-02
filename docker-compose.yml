@@ -25,6 +25,7 @@ services:
       retries: 10
 
   backend:
+    image: backend
     build: .
     restart: unless-stopped
     environment:
