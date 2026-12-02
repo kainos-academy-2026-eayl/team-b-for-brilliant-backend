@@ -27,6 +27,13 @@ build, and builds the frontend from the sibling `../team-b-for-brilliant-fronten
 checkout. It waits for the services, checks frontend health, and removes the
 containers and volumes afterward. CI uses disposable signing secrets.
 
+For same-repository pull requests, Docker Scout compares the built backend
+image with the newest tagged backend image in `crbrilliantdev`, selected by
+image creation time and pinned by digest. This is a dev registry baseline, not
+necessarily the image deployed to production. The Azure identity used by CI
+must allow OIDC login for pull requests and have permission to list and pull
+images from that registry. Docker Hub credentials are also required for Scout.
+
 For local full-stack startup, clone the frontend repository beside this one,
 run `npm ci && npm run build` in the backend, set `JWT_SECRET` and `COOKIE_SECRET`
 to values of at least 32 bytes in `.env`, then run `docker compose up --build -d`.

@@ -95,6 +95,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
     defaults:
       run:
         working-directory: team-b-for-brilliant-backend
@@ -133,6 +136,36 @@ jobs:
           username: ${{ secrets.DOCKER_USER }}
           password: ${{ secrets.DOCKER_PAT }}
 
+      - name: Log in to Azure
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.SUBSCRIPTION_ID }}
+
+      - name: Pull newest dev backend image
+        id: scout-baseline
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          ACR_NAME: crbrilliantdev
+        run: |
+          set -euo pipefail
+          source .github/scripts/acr-image.sh
+          server=$(az acr show --name "$ACR_NAME" --query loginServer --output tsv)
+          if [[ -z "$server" ]]; then
+            echo "::error::Could not determine ACR login server"
+            exit 1
+          fi
+          image="$server/$(resolve_image backend)"
+          az acr login --name "$ACR_NAME"
+          docker pull "$image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
       - name: Docker Scout
         id: docker-scout
         if: >-
@@ -142,8 +175,7 @@ jobs:
         with:
           command: compare
           image: local://backend
-          organization: ${{ vars.DOCKER_ORGANIZATION || secrets.DOCKER_USER }}
-          to-env: production
+          to: local://${{ steps.scout-baseline.outputs.image }}
           ignore-unchanged: true
           only-severities: critical,high
           exit-on: vulnerability
