@@ -124,6 +124,25 @@ jobs:
       - name: Build and start services
         run: docker compose up --build --wait --wait-timeout 120
 
+      - name: Authenticate to Docker
+        if: github.event_name == 'pull_request'
+        uses: docker/login-action@v3   # check that v4 exists before using it
+        with:
+          username: ${{ secrets.DOCKER_USER }}
+          password: ${{ secrets.DOCKER_PAT }}
+
+      - name: Docker Scout
+        id: docker-scout
+        if: github.event_name == 'pull_request'
+        uses: docker/scout-action@v1
+        with:
+          command: compare
+          image: local://backend
+          to-env: production
+          ignore-unchanged: true
+          only-severities: critical,high
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Check frontend health
         run: curl --fail --retry 10 --retry-connrefused --retry-delay 2 http://localhost:8000/health
 
