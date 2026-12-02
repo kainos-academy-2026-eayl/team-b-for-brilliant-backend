@@ -47,8 +47,10 @@ Run **Promote to Prod** manually in two stages:
    Leave `dev_run_id` empty. This applies the saved plan using its exact Git
    commit, Terraform version, and provider lockfile; it does not re-plan.
 
-For a production preview, add the exact label `production` to a pull request
-from this repository. Backend CI runs **Terraform Plan Prod** directly using
+For a production preview, add both `Deployment` and `production` labels to a
+pull request targeting `main` from this repository, in either order. After the
+image-publishing job and **Terraform Plan Dev** succeed, Backend CI runs
+**Terraform Plan Prod** directly using
 the pull request's Terraform configuration, production state and variable
 file, and the newest tagged images in the ACR `backend`, `frontend`, and
 `database` repositories, selected by creation time and pinned by digest.
