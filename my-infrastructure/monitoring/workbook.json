@@ -1,0 +1,258 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "# Application Health Dashboard\n\nThis workbook provides visibility into application traffic, errors, container health, resource usage and operational logs for troubleshooting and monitoring."
+      },
+      "name": "text - 9"
+    },
+    {
+      "type": 9,
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "ac9a924d-900e-43fb-adab-e306ef6a283b",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "type": 4,
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 604800000
+                }
+              ]
+            },
+            "timeContext": {
+              "durationMs": 86400000
+            },
+            "value": {
+              "durationMs": 86400000
+            }
+          },
+          {
+            "id": "1f48c254-02db-4449-ad41-a3dd2949b3f8",
+            "version": "KqlParameterItem/1.0",
+            "name": "Environment",
+            "type": 2,
+            "typeSettings": {
+              "additionalResourceOptions": [],
+              "showDefault": false
+            },
+            "jsonData": "[\"${environment}\"]",
+            "timeContext": {
+              "durationMs": 86400000
+            },
+            "value": "prod"
+          }
+        ],
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces"
+      },
+      "name": "parameters - 0"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ContainerAppConsoleLogs_CL\n| summarize Requests=count() by bin(TimeGenerated, 5m)",
+        "size": 0,
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": ["${workspace_id}"],
+        "visualization": "linechart"
+      },
+      "name": "Request Traffic"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ContainerAppConsoleLogs_CL\n| where Log_s contains \"error\"\n| summarize Errors=count() by bin(TimeGenerated, 5m)",
+        "size": 0,
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": ["${workspace_id}"],
+        "visualization": "linechart"
+      },
+      "name": "Errors Over Time"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ContainerAppConsoleLogs_CL\n| project TimeGenerated, ContainerAppName_s, Log_s\n| order by TimeGenerated desc\n| take 50",
+        "size": 0,
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": ["${workspace_id}"],
+        "visualization": "table"
+      },
+      "name": "Recent Application Logs"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ContainerAppSystemLogs_CL\n| order by TimeGenerated desc\n| take 50",
+        "size": 0,
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": ["${workspace_id}"],
+        "visualization": "table"
+      },
+      "name": "Recent System Logs"
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbooka2cbe787-545c-42e7-8aaf-169ea1fe99e0",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.app/containerapps",
+        "metricScope": 0,
+        "resourceIds": ["${container_app_id}"],
+        "timeContext": {
+          "durationMs": 3600000
+        },
+        "metrics": [
+          {
+            "namespace": "microsoft.app/containerapps",
+            "metric": "microsoft.app/containerapps-Basic-UsageNanoCores",
+            "aggregation": 4,
+            "splitBy": null
+          }
+        ],
+        "mapSettings": {
+          "locInfo": "AzureResource",
+          "sizeSettings": "microsoft.app/containerapps-Basic-UsageNanoCores",
+          "sizeAggregation": "Sum",
+          "legendMetric": "microsoft.app/containerapps-Basic-UsageNanoCores",
+          "legendAggregation": "Sum",
+          "itemColorSettings": {
+            "type": "heatmap",
+            "colorAggregation": "Sum",
+            "nodeColorField": "microsoft.app/containerapps-Basic-UsageNanoCores",
+            "heatmapPalette": "greenRed"
+          },
+          "locInfoColumn": "Name"
+        },
+        "graphSettings": {
+          "type": 0,
+          "topContent": {
+            "columnMatch": "Subscription",
+            "formatter": 1
+          },
+          "centerContent": {
+            "columnMatch": "microsoft.app/containerapps-Basic-UsageNanoCores",
+            "formatter": 1,
+            "numberFormat": {
+              "unit": 17,
+              "options": {
+                "maximumSignificantDigits": 3,
+                "maximumFractionDigits": 2
+              }
+            }
+          }
+        },
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "name": "CPU Usage"
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook52fe928d-185d-4510-8766-3f15ca4065fb",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.app/containerapps",
+        "metricScope": 0,
+        "resourceIds": ["${container_app_id}"],
+        "timeContext": {
+          "durationMs": 3600000
+        },
+        "metrics": [
+          {
+            "namespace": "microsoft.app/containerapps",
+            "metric": "microsoft.app/containerapps-Basic-WorkingSetBytes",
+            "aggregation": 4,
+            "splitBy": null
+          }
+        ],
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "name": "Memory Section"
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook26d495af-ca82-4b25-a77c-68700720fcec",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.app/containerapps",
+        "metricScope": 0,
+        "resourceIds": ["${container_app_id}"],
+        "timeContext": {
+          "durationMs": 3600000
+        },
+        "metrics": [
+          {
+            "namespace": "microsoft.app/containerapps",
+            "metric": "microsoft.app/containerapps-Basic-Replicas",
+            "aggregation": 3
+          }
+        ],
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "name": "Replica Count Section"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ContainerAppSystemLogs_CL\n| order by TimeGenerated desc\n| take 100",
+        "size": 0,
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": ["${workspace_id}"],
+        "visualization": "table"
+      },
+      "name": "Container/System Events"
+    }
+  ],
+  "fallbackResourceIds": ["azure monitor"],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}
