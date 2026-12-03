@@ -92,6 +92,7 @@ model Order {
   discountAmount       Decimal? @db.Decimal(10, 2)
   paymentStatus        String?
   cardLast4            String?
+  stripePaymentIntentID String?  @unique
 
   user       User        @relation(fields: [userID], references: [userID], onDelete: Restrict, onUpdate: Cascade)
   discount   Discounts?  @relation(fields: [discountID], references: [discountID], onDelete: SetNull, onUpdate: Cascade)

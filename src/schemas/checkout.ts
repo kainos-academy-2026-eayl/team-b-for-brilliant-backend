@@ -8,13 +8,6 @@ function formatPostcode(postcode: string): string {
   return `${compact.slice(0, -3)} ${compact.slice(-3)}`;
 }
 
-function isInFuture(expiry: string, now: Date): boolean {
-  const [month, year] = expiry.split('/').map(Number);
-  if (!month || year === undefined) return false;
-  // A card is valid until the end of its expiry month
-  return new Date(2000 + year, month, 1) > now;
-}
-
 export const QuoteSchema = z.object({
   discountCode: z.string().trim().max(50).optional(),
 });
@@ -44,21 +37,6 @@ export const CheckoutSchema = z.object({
   }),
   discountCode: z.string().trim().max(50).optional(),
   reorderOrderID: z.uuid().optional(),
-  card: z.object({
-    cardNumber: z
-      .string()
-      .transform((value) => value.replace(/[\s-]/g, ''))
-      .pipe(z.string().regex(/^\d{16}$/)),
-    expiry: z
-      .string()
-      .trim()
-      .regex(/^(0[1-9]|1[0-2])\/\d{2}$/)
-      .refine((value) => isInFuture(value, new Date())),
-    cvv: z
-      .string()
-      .trim()
-      .regex(/^\d{3}$/),
-  }),
 });
 
 export type CheckoutInput = z.output<typeof CheckoutSchema>;

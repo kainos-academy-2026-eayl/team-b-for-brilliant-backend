@@ -33,6 +33,18 @@ resource "azurerm_container_app" "backend" {
     key_vault_secret_id = "${azurerm_key_vault.backend.vault_uri}secrets/postgres-password"
   }
 
+  secret {
+    name                = "stripe-secret-key"
+    identity            = azurerm_user_assigned_identity.apps.id
+    key_vault_secret_id = "${azurerm_key_vault.backend.vault_uri}secrets/stripe-secret-key"
+  }
+
+  secret {
+    name                = "stripe-webhook-secret"
+    identity            = azurerm_user_assigned_identity.apps.id
+    key_vault_secret_id = "${azurerm_key_vault.backend.vault_uri}secrets/stripe-webhook-secret"
+  }
+
   template {
     container {
       name   = "backend"
@@ -63,6 +75,21 @@ resource "azurerm_container_app" "backend" {
       env {
         name  = "FRONTEND_URL"
         value = var.frontend_origin
+      }
+
+      env {
+        name        = "STRIPE_SECRET_KEY"
+        secret_name = "stripe-secret-key"
+      }
+
+      env {
+        name        = "STRIPE_WEBHOOK_SECRET"
+        secret_name = "stripe-webhook-secret"
+      }
+
+      env {
+        name  = "STRIPE_ALLOW_LIVE_KEYS"
+        value = var.environment == "prod" ? "true" : "false"
       }
     }
 
@@ -128,6 +155,12 @@ resource "azurerm_container_app" "frontend" {
     key_vault_secret_id = "${azurerm_key_vault.backend.vault_uri}secrets/cookie-secret"
   }
 
+  secret {
+    name                = "stripe-publishable-key"
+    identity            = azurerm_user_assigned_identity.apps.id
+    key_vault_secret_id = "${azurerm_key_vault.backend.vault_uri}secrets/stripe-publishable-key"
+  }
+
   template {
     container {
       name   = "frontend"
@@ -158,6 +191,11 @@ resource "azurerm_container_app" "frontend" {
       env {
         name  = "CUSTOMER_ACCOUNT_SERVICE_URL"
         value = "https://${azurerm_container_app.backend.ingress[0].fqdn}"
+      }
+
+      env {
+        name        = "STRIPE_PUBLISHABLE_KEY"
+        secret_name = "stripe-publishable-key"
       }
     }
   }
