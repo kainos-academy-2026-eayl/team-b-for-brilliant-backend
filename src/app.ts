@@ -12,6 +12,7 @@ import { createProductEditorRouter, productEditorServices } from './controllers/
 import { createProductsRouter, productPriceServices } from './controllers/products';
 import { profileRouter } from './controllers/profile';
 import { registrationRouter } from './controllers/registration';
+import { stripeWebhookRouter } from './controllers/stripeWebhook';
 import type { ProductDto } from './dtos/product';
 import { authenticateCustomer } from './middleware/authenticateCustomer';
 import { requireAdmin } from './middleware/requireAdmin';
@@ -43,6 +44,8 @@ export function createApp(
   };
 
   app.use('/admin/products', authenticate, adminOnly, createProductEditorRouter(editor));
+  // Must come before express.json(): signature checks need the untouched request body
+  app.use('/webhooks/stripe', stripeWebhookRouter);
   app.use(express.json());
   app.use(cors({ origin: process.env.FRONTEND_URL ?? 'http://localhost:8000' }));
   app.use('/api/v1/auth', registrationRouter);
