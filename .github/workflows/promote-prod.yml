@@ -16,13 +16,19 @@ on:
         required: false
         type: string
       rollback_tag:
-        description: "For plan (instead of dev_run_id): prod release tag recorded in ACR to roll back to, e.g. prod-123456789"
+        description: "For plan (instead of dev_run_id): prod release tag recorded in ACR to roll back to, e.g. prod-123456789 or prod-<release_name>"
         required: false
         type: string
       plan_run_id:
         description: "For apply: Promote to Prod run ID containing the reviewed plan"
         required: false
         type: string
+      release_name:
+        description: "For apply (optional): name for this release, e.g. black-friday-fix; roll back later with rollback_tag=prod-<name>"
+        required: false
+        type: string
+
+run-name: "Promote to Prod: ${{ inputs.action }}${{ inputs.release_name && format(' - {0}', inputs.release_name) || '' }}${{ inputs.rollback_tag && format(' - rollback to {0}', inputs.rollback_tag) || '' }}"
 
 permissions:
   contents: read
@@ -61,7 +67,7 @@ jobs:
           if [[ -n "$DEV_RUN_ID" && -n "$ROLLBACK_TAG" ]]; then
             echo "::error::Provide either dev_run_id or rollback_tag, not both"; exit 1
           elif [[ -n "$ROLLBACK_TAG" ]]; then
-            [[ "$ROLLBACK_TAG" =~ ^prod-[1-9][0-9]*$ ]] || { echo "::error::rollback_tag must look like prod-<run_id>"; exit 1; }
+            [[ "$ROLLBACK_TAG" =~ ^prod-([1-9][0-9]*|[a-z][a-z0-9._-]{0,49})$ ]] || { echo "::error::rollback_tag must look like prod-<run_id> or prod-<release_name>"; exit 1; }
           else
             [[ "$DEV_RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Provide dev_run_id or rollback_tag when action is plan"; exit 1; }
           fi
@@ -212,6 +218,14 @@ jobs:
               core.setFailed('The plan must come from a successful completed run of this workflow');
             }
 
+      - name: Validate release name
+        env:
+          RELEASE_NAME: ${{ inputs.release_name }}
+        run: |
+          # Must start with a letter so it can never collide with a prod-<run_id> tag
+          [[ -z "$RELEASE_NAME" || "$RELEASE_NAME" =~ ^[a-z][a-z0-9._-]{0,49}$ ]] || {
+            echo "::error::release_name must start with a lowercase letter and contain only a-z, 0-9, '.', '_' or '-' (max 50 chars)"; exit 1; }
+
       - name: Download reviewed prod plan
         uses: actions/download-artifact@v4
         with:
@@ -251,35 +265,6 @@ jobs:
         working-directory: my-infrastructure
         run: terraform init -input=false -backend-config=use_cli=false -backend-config=env/${ENVIRONMENT}.backend.hcl -lockfile=readonly
 
-      - name: Apply the reviewed plan
-        working-directory: my-infrastructure
-        run: terraform apply -input=false -lock-timeout=5m tfplan
-
-      - name: Write prod release manifest
-        working-directory: my-infrastructure
-        env:
-          COMMIT: ${{ steps.metadata.outputs.commit }}
-        run: |
-          set -euo pipefail
-          jq -n \
-            --arg commit   "$COMMIT" \
-            --arg backend  "$(terraform output -raw backend_image)" \
-            --arg frontend "$(terraform output -raw frontend_image)" \
-            --arg database "$(terraform output -raw database_image)" \
-            --arg run_id   "$GITHUB_RUN_ID" \
-            '{commit:$commit, backend_image:$backend, frontend_image:$frontend, database_image:$database, run_id:$run_id}' \
-            > release.json
-          cat release.json
-
-      # Same artifact name as dev, so this run ID can be passed as dev_run_id to roll back
-      - name: Upload prod release manifest
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-manifest
-          path: my-infrastructure/release.json
-          if-no-files-found: error
-          retention-days: 90
-
       - name: Log in to Azure
         uses: azure/login@v2
         with:
@@ -292,23 +277,67 @@ jobs:
 
       - uses: oras-project/setup-oras@v1
 
+      # Checked before applying so a taken name can't leave prod deployed but unrecorded
+      - name: Check release name is unused
+        if: inputs.release_name != ''
+        env:
+          REGISTRY: ${{ vars.ACR_LOGIN_NAME }}
+          RELEASE_NAME: ${{ inputs.release_name }}
+        run: |
+          if oras manifest fetch --descriptor "$REGISTRY/releases:prod-$RELEASE_NAME" > /dev/null 2>&1; then
+            echo "::error::Release name '$RELEASE_NAME' is already used; choose another"; exit 1
+          fi
+
+      - name: Apply the reviewed plan
+        working-directory: my-infrastructure
+        run: terraform apply -input=false -lock-timeout=5m tfplan
+
+      - name: Write prod release manifest
+        working-directory: my-infrastructure
+        env:
+          COMMIT: ${{ steps.metadata.outputs.commit }}
+          RELEASE_NAME: ${{ inputs.release_name }}
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg commit   "$COMMIT" \
+            --arg backend  "$(terraform output -raw backend_image)" \
+            --arg frontend "$(terraform output -raw frontend_image)" \
+            --arg database "$(terraform output -raw database_image)" \
+            --arg run_id   "$GITHUB_RUN_ID" \
+            --arg name     "$RELEASE_NAME" \
+            '{commit:$commit, backend_image:$backend, frontend_image:$frontend, database_image:$database, run_id:$run_id, release_name:$name}' \
+            > release.json
+          cat release.json
+
+      # Same artifact name as dev, so this run ID can be passed as dev_run_id to roll back
+      - name: Upload prod release manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest
+          path: my-infrastructure/release.json
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Record release in ACR
         working-directory: my-infrastructure
         env:
           REGISTRY: ${{ vars.ACR_LOGIN_NAME }}
+          RELEASE_NAME: ${{ inputs.release_name }}
         run: |
           set -euo pipefail
-          tag="prod-$GITHUB_RUN_ID"
+          tags=("prod-$GITHUB_RUN_ID")
+          if [[ -n "$RELEASE_NAME" ]]; then tags+=("prod-$RELEASE_NAME"); fi
           # Tag each promoted digest so the release stays identifiable after artifacts expire
           for image in $(jq -r '.backend_image, .frontend_image, .database_image' release.json); do
-            oras tag "$REGISTRY/$image" "$tag"
+            oras tag "$REGISTRY/$image" "${tags[@]}"
           done
-          oras push "$REGISTRY/releases:$tag" \
+          oras push "$REGISTRY/releases:$(IFS=,; echo "${tags[*]}")" \
             --artifact-type application/vnd.brilliant.release.v1+json \
             release.json:application/json
           {
             echo "## Production release recorded"
-            echo "Release tag: \`$tag\`"
+            echo "Release tags: ${tags[*]}"
             echo "To roll back to this release later, run Promote to Prod with action=plan and either"
-            echo "dev_run_id=$GITHUB_RUN_ID (within 90 days) or rollback_tag=$tag (any time)."
+            echo "dev_run_id=$GITHUB_RUN_ID (within 90 days) or rollback_tag=${tags[${#tags[@]}-1]} (any time)."
           } >> "$GITHUB_STEP_SUMMARY"
