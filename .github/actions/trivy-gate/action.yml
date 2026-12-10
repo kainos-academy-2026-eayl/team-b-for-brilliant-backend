@@ -18,12 +18,13 @@ inputs:
     required: false
     default: ''
 
+# Report paths are absolute because jobs may set a default working-directory.
 runs:
   using: composite
   steps:
     - name: Create report directory
       shell: bash
-      run: mkdir -p trivy-reports
+      run: mkdir -p "$GITHUB_WORKSPACE/trivy-reports"
 
     - name: Scan baseline
       if: inputs.baseline != ''
@@ -39,7 +40,7 @@ runs:
         ignore-unfixed: true
         skip-dirs: ${{ inputs.mode == 'fs' && 'node_modules,.git,.cache,trivy-reports' || '' }}
         format: json
-        output: trivy-reports/${{ inputs.label }}.baseline.json
+        output: ${{ github.workspace }}/trivy-reports/${{ inputs.label }}.baseline.json
         exit-code: '0'
 
     - name: Build ignore file from baseline
@@ -49,7 +50,7 @@ runs:
         LABEL: ${{ inputs.label }}
       run: >-
         bash "$GITHUB_ACTION_PATH/../../scripts/trivy-baseline-ignore.sh"
-        "trivy-reports/$LABEL.baseline.json" "trivy-reports/$LABEL.ignore.yaml" "$LABEL"
+        "$GITHUB_WORKSPACE/trivy-reports/$LABEL.baseline.json" "$GITHUB_WORKSPACE/trivy-reports/$LABEL.ignore.yaml" "$LABEL"
 
     - name: Warn about missing baseline
       if: inputs.baseline == ''
@@ -78,7 +79,7 @@ runs:
         ignore-unfixed: true
         # The baseline checkout lives inside the workspace, so exclude it from the gate scan.
         skip-dirs: ${{ inputs.mode == 'fs' && format('node_modules,.git,.cache,trivy-reports,{0}', inputs.baseline != '' && inputs.baseline || 'trivy-baseline') || '' }}
-        trivyignores: ${{ inputs.baseline != '' && format('trivy-reports/{0}.ignore.yaml', inputs.label) || '' }}
+        trivyignores: ${{ inputs.baseline != '' && format('{0}/trivy-reports/{1}.ignore.yaml', github.workspace, inputs.label) || '' }}
         # The pull request gate already ran; don't turn main red on pre-existing findings.
         exit-code: ${{ inputs.baseline == '' && github.event_name == 'push' && '0' || '1' }}
 

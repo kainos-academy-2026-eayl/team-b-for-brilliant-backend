@@ -264,7 +264,7 @@ jobs:
       # Baselines are the newest dev images in ACR; they are only available on same-repo pull requests.
       # Without one the gate fails on every fixable finding (pull requests) or only reports (pushes).
       - name: Trivy backend image scan
-        uses: ./.github/actions/trivy-gate
+        uses: ./team-b-for-brilliant-backend/.github/actions/trivy-gate
         with:
           mode: image
           label: backend-image
@@ -272,7 +272,7 @@ jobs:
           baseline: ${{ steps.scout-baseline.outputs.image }}
 
       - name: Trivy database image scan
-        uses: ./.github/actions/trivy-gate
+        uses: ./team-b-for-brilliant-backend/.github/actions/trivy-gate
         with:
           mode: image
           label: database-image
@@ -610,5 +610,3 @@ jobs:
           name: release-manifest
           path: my-infrastructure/release.json
           retention-days: 90
-
-# Comment for another commit test
