@@ -74,7 +74,7 @@ jobs:
 
       - name: Download release manifest from the given run
         if: inputs.dev_run_id != ''
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: release-manifest
           run-id: ${{ inputs.dev_run_id }}
@@ -83,7 +83,7 @@ jobs:
 
       - name: Log in to Azure
         if: inputs.rollback_tag != ''
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -93,7 +93,7 @@ jobs:
         if: inputs.rollback_tag != ''
         run: az acr login --name "${{ vars.ACR_LOGIN_NAME }}"
 
-      - uses: oras-project/setup-oras@v1
+      - uses: oras-project/setup-oras@v2
         if: inputs.rollback_tag != ''
 
       - name: Pull release record from ACR
@@ -135,11 +135,11 @@ jobs:
                  "TF_VAR_database_image=\(.database_image)"' "$m" >> "$GITHUB_ENV"
 
       - name: Check out the exact commit dev was deployed from
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ steps.manifest.outputs.commit }}
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_wrapper: false
 
@@ -180,7 +180,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload prod plan
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: terraform-prod-plan
           path: |
@@ -197,7 +197,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Validate plan run
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         env:
           PLAN_RUN_ID: ${{ inputs.plan_run_id }}
         with:
@@ -227,7 +227,7 @@ jobs:
             echo "::error::release_name must start with a lowercase letter and contain only a-z, 0-9, '.', '_' or '-' (max 50 chars)"; exit 1; }
 
       - name: Download reviewed prod plan
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: terraform-prod-plan
           run-id: ${{ inputs.plan_run_id }}
@@ -249,11 +249,11 @@ jobs:
           echo "commit=$(jq -r .commit "$m")" >> "$GITHUB_OUTPUT"
           echo "terraform-version=$(jq -r .terraform_version "$m")" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ steps.metadata.outputs.commit }}
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: ${{ steps.metadata.outputs.terraform-version }}
           terraform_wrapper: false
@@ -266,7 +266,7 @@ jobs:
         run: terraform init -input=false -backend-config=use_cli=false -backend-config=env/${ENVIRONMENT}.backend.hcl -lockfile=readonly
 
       - name: Log in to Azure
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -275,7 +275,7 @@ jobs:
       - name: Log in to ACR
         run: az acr login --name "${{ vars.ACR_LOGIN_NAME }}"
 
-      - uses: oras-project/setup-oras@v1
+      - uses: oras-project/setup-oras@v2
 
       # Checked before applying so a taken name can't leave prod deployed but unrecorded
       - name: Check release name is unused
@@ -312,7 +312,7 @@ jobs:
 
       # Same artifact name as dev, so this run ID can be passed as dev_run_id to roll back
       - name: Upload prod release manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-manifest
           path: my-infrastructure/release.json
