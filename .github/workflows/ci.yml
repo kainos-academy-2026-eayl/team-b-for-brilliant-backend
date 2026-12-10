@@ -31,7 +31,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -66,10 +66,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -102,14 +102,14 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # The baseline is the code before this change; findings already in it don't fail the build.
       - name: Checkout baseline
         id: baseline-checkout
         if: env.BASE_SHA != '' && env.BASE_SHA != '0000000000000000000000000000000000000000'
         continue-on-error: true
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ env.BASE_SHA }}
           path: trivy-baseline
@@ -138,10 +138,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -153,7 +153,7 @@ jobs:
         run: npm run build
 
       - name: Upload backend build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: backend-dist
           path: dist/
@@ -177,19 +177,19 @@ jobs:
 
     steps:
       - name: Checkout backend
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           path: team-b-for-brilliant-backend
 
       - name: Checkout frontend
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: kainos-academy-2026-eayl/team-b-for-brilliant-frontend
           token: ${{ secrets.BRILLIANT_REPO_TOKEN || github.token }}
           path: team-b-for-brilliant-frontend
 
       - name: Download backend build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: backend-dist
           path: team-b-for-brilliant-backend/dist
@@ -204,7 +204,7 @@ jobs:
           (github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository)
         continue-on-error: ${{ github.event_name == 'push' }}
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKER_USER }}
           password: ${{ secrets.DOCKER_PAT }}
@@ -232,7 +232,7 @@ jobs:
         if: >-
           github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -318,19 +318,19 @@ jobs:
     needs: docker-compose
     steps:
         - name: Checkout backend
-          uses: actions/checkout@v4
+          uses: actions/checkout@v5
           with:
             path: team-b-for-brilliant-backend
 
         - name: Checkout frontend
-          uses: actions/checkout@v4
+          uses: actions/checkout@v5
           with:
             repository: kainos-academy-2026-eayl/team-b-for-brilliant-frontend
             token: ${{ secrets.BRILLIANT_REPO_TOKEN || github.token }}
             path: team-b-for-brilliant-frontend
 
         - name: Download backend build
-          uses: actions/download-artifact@v4
+          uses: actions/download-artifact@v7
           with:
             name: backend-dist
             path: team-b-for-brilliant-backend/dist
@@ -396,13 +396,13 @@ jobs:
       ENVIRONMENT: prod
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
 
       - name: Log in to Azure
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -465,10 +465,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
 
       - name: Record Terraform version
         id: terraform-version
@@ -477,7 +477,7 @@ jobs:
       - name: Confirm merged pull request
         id: merged-pr
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         with:
           script: |
             const pullRequests = await github.paginate(
@@ -507,7 +507,7 @@ jobs:
         run: terraform validate
 
       - name: Log in to Azure
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -528,7 +528,7 @@ jobs:
 
       - name: Upload Terraform plan
         if: steps.merged-pr.outputs.result == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: terraform-dev-plan
           path: |
@@ -573,16 +573,16 @@ jobs:
       ENVIRONMENT: dev
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: ${{ needs.terraform-plan.outputs.terraform-version }}
           terraform_wrapper: false
 
       - name: Download Terraform plan
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: terraform-dev-plan
           path: my-infrastructure
@@ -605,7 +605,7 @@ jobs:
           cat release.json
 
       - name: Upload release manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-manifest
           path: my-infrastructure/release.json
