@@ -92,6 +92,36 @@ jobs:
       - name: Display message
         run: echo "::notice::Hello from the Workflow!"
 
+  trivy-fs:
+    name: Trivy project scan
+    needs: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # The baseline is the code before this change; findings already in it don't fail the build.
+      - name: Checkout baseline
+        id: baseline-checkout
+        if: env.BASE_SHA != '' && env.BASE_SHA != '0000000000000000000000000000000000000000'
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE_SHA }}
+          path: trivy-baseline
+
+      - name: Scan project for new vulnerabilities
+        uses: ./.github/actions/trivy-gate
+        with:
+          mode: fs
+          label: project
+          target: .
+          baseline: ${{ steps.baseline-checkout.outcome == 'success' && 'trivy-baseline' || '' }}
+
   e2e:
     name: Test harness gate
     needs: lint-test
@@ -101,7 +131,7 @@ jobs:
 
   build:
     name: Build
-    needs: e2e
+    needs: [e2e, trivy-fs]
     if: needs.e2e.outputs.result == 'pass'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -224,9 +254,30 @@ jobs:
             exit 1
           fi
           image="$server/$(resolve_image backend)"
+          database_image="$server/$(resolve_image database)"
           az acr login --name "$ACR_NAME"
           docker pull "$image"
+          docker pull "$database_image"
           echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "database_image=$database_image" >> "$GITHUB_OUTPUT"
+
+      # Baselines are the newest dev images in ACR; they are only available on same-repo pull requests.
+      # Without one the gate fails on every fixable finding (pull requests) or only reports (pushes).
+      - name: Trivy backend image scan
+        uses: ./team-b-for-brilliant-backend/.github/actions/trivy-gate
+        with:
+          mode: image
+          label: backend-image
+          target: backend:latest
+          baseline: ${{ steps.scout-baseline.outputs.image }}
+
+      - name: Trivy database image scan
+        uses: ./team-b-for-brilliant-backend/.github/actions/trivy-gate
+        with:
+          mode: image
+          label: database-image
+          target: database:latest
+          baseline: ${{ steps.scout-baseline.outputs.database_image }}
 
       - name: Docker Scout
         id: docker-scout
@@ -559,5 +610,3 @@ jobs:
           name: release-manifest
           path: my-infrastructure/release.json
           retention-days: 90
-
-# Comment for another commit test
