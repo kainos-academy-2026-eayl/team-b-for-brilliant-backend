@@ -92,6 +92,43 @@ jobs:
       - name: Display message
         run: echo "::notice::Hello from the Workflow!"
 
+  trivy-fs:
+    name: Trivy project scan
+    needs: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # The baseline is the code before this change; findings already in it don't fail the build.
+      - name: Checkout baseline
+        id: baseline-checkout
+        if: env.BASE_SHA != '' && env.BASE_SHA != '0000000000000000000000000000000000000000'
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE_SHA }}
+          path: trivy-baseline
+
+      - name: Cache Trivy database
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ github.run_id }}
+          restore-keys: trivy-db-
+
+      - name: Install Trivy
+        run: bash .github/scripts/install-trivy.sh
+
+      - name: Scan project for new vulnerabilities
+        env:
+          BASELINE_DIR: ${{ steps.baseline-checkout.outcome == 'success' && 'trivy-baseline' || '' }}
+        run: bash .github/scripts/trivy-gate.sh fs project . "$BASELINE_DIR"
+
   e2e:
     name: Test harness gate
     needs: lint-test
@@ -101,7 +138,7 @@ jobs:
 
   build:
     name: Build
-    needs: e2e
+    needs: [e2e, trivy-fs]
     if: needs.e2e.outputs.result == 'pass'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -224,9 +261,34 @@ jobs:
             exit 1
           fi
           image="$server/$(resolve_image backend)"
+          database_image="$server/$(resolve_image database)"
           az acr login --name "$ACR_NAME"
           docker pull "$image"
+          docker pull "$database_image"
           echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "database_image=$database_image" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Trivy database
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ github.run_id }}
+          restore-keys: trivy-db-
+
+      - name: Install Trivy
+        run: bash .github/scripts/install-trivy.sh
+
+      # Baselines are the newest dev images in ACR; they are only available on same-repo pull requests.
+      # Without one the script fails on every fixable finding (pull requests) or only reports (pushes).
+      - name: Trivy backend image scan
+        env:
+          BASELINE_IMAGE: ${{ steps.scout-baseline.outputs.image }}
+        run: bash .github/scripts/trivy-gate.sh image backend-image backend:latest "$BASELINE_IMAGE"
+
+      - name: Trivy database image scan
+        env:
+          BASELINE_IMAGE: ${{ steps.scout-baseline.outputs.database_image }}
+        run: bash .github/scripts/trivy-gate.sh image database-image database:latest "$BASELINE_IMAGE"
 
       - name: Docker Scout
         id: docker-scout
