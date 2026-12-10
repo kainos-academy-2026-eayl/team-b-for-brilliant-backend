@@ -6,6 +6,8 @@ RUN apt-get update \
     util-linux mount libmount1 libsmartcols1 bsdutils libblkid1 libuuid1 \
     && rm -rf /var/lib/apt/lists/*
 
+RUN npm install --global --no-audit --no-fund npm@11.21.3
+
 WORKDIR /app
 
 COPY package.json package-lock.json ./
