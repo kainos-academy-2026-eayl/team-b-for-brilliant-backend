@@ -20,8 +20,11 @@ mkdir -p "$report_dir"
 ignore_file="$report_dir/$label.ignore.yaml"
 
 args=("$mode" --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed)
+gate_args=()
 if [[ "$mode" == "fs" ]]; then
-  args+=(--skip-dirs node_modules,.git,trivy-baseline)
+  args+=(--skip-dirs node_modules,.git)
+  # The baseline checkout lives inside the workspace, so exclude it from the gate scan only.
+  gate_args+=(--skip-dirs "${baseline:-trivy-baseline}")
 else
   args+=(--image-src docker)
 fi
@@ -32,6 +35,12 @@ if [[ -n "$baseline" ]]; then
   trivy "${args[@]}" --exit-code 0 --format json \
     --output "$report_dir/$label.baseline.json" "$baseline"
   echo "::endgroup::"
+
+  # An empty result list means nothing was scanned, which would make every finding look new.
+  if [[ "$(jq '(.Results // []) | length' "$report_dir/$label.baseline.json")" -eq 0 ]]; then
+    echo "::error title=Trivy ($label)::The baseline scan found nothing to scan, so it can't be used for comparison."
+    exit 1
+  fi
 
   # Ignore by CVE id + package URL so a different package hit by the same CVE still fails.
   jq '
@@ -58,7 +67,7 @@ fi
 
 echo "::group::Gate scan ($label): $target"
 set +e
-trivy "${args[@]}" --exit-code "$exit_code" "$target"
+trivy "${args[@]}" ${gate_args[@]+"${gate_args[@]}"} --exit-code "$exit_code" "$target"
 status=$?
 set -e
 echo "::endgroup::"
