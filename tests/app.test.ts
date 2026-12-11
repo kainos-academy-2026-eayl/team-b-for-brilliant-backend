@@ -3,6 +3,20 @@ import { test } from 'node:test';
 import request from 'supertest';
 import { createApp } from '../src/app';
 
+test('responses set X-Content-Type-Options to nosniff', async () => {
+  const app = createApp();
+  const responses = await Promise.all([
+    request(app).get('/health').expect(200),
+    request(app).get('/images/product-1.svg').expect(200),
+    request(app).get('/sitemap.xml').expect(404),
+    request(app).get('/unknown').expect(404),
+  ]);
+
+  for (const response of responses) {
+    assert.equal(response.headers['x-content-type-options'], 'nosniff');
+  }
+});
+
 test('GET /health returns the service status and uptime', async () => {
   const response = await request(createApp())
     .get('/health')
