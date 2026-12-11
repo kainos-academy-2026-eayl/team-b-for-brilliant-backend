@@ -3,6 +3,52 @@ import { test } from 'node:test';
 import request from 'supertest';
 import { createApp } from '../src/app';
 
+function assertRestrictedCsp(header: string | undefined) {
+  assert.ok(header, 'Content-Security-Policy header is missing');
+  for (const directive of ['default-src', 'frame-ancestors', 'form-action', 'base-uri']) {
+    assert.ok(
+      header.split(';').some((part) => part.trim() === `${directive} 'none'`),
+      `${directive} must be restricted`,
+    );
+  }
+}
+
+test('security policy covers successful and missing routes', async () => {
+  const app = createApp();
+  for (const [path, status] of [
+    ['/health', 200],
+    ['/sitemap.xml', 404],
+    ['/images/product-1.svg', 200],
+  ] as const) {
+    const response = await request(app).get(path).expect(status);
+    assertRestrictedCsp(response.headers['content-security-policy']);
+  }
+});
+
+test('security policy runs before the admin router', async () => {
+  const app = createApp(undefined, undefined, undefined, undefined, (_req, res) => {
+    res.status(401).end();
+  });
+  const response = await request(app).get('/admin/products').expect(401);
+  assertRestrictedCsp(response.headers['content-security-policy']);
+});
+
+test('security policy covers malformed requests and unexpected errors', async () => {
+  const app = createApp(async () => {
+    throw new Error('private error details');
+  });
+  const malformed = await request(app)
+    .post('/products')
+    .set('Content-Type', 'application/json')
+    .send('{')
+    .expect(400);
+  assertRestrictedCsp(malformed.headers['content-security-policy']);
+
+  const failure = await request(app).get('/products').expect(500);
+  assertRestrictedCsp(failure.headers['content-security-policy']);
+  assert.doesNotMatch(failure.text, /private error details/);
+});
+
 test('GET /health returns the service status and uptime', async () => {
   const response = await request(createApp())
     .get('/health')
