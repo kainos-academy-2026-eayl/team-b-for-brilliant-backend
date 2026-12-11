@@ -28,6 +28,7 @@ export function createApp(
   editor = productEditorServices,
 ): Express {
   const app = express();
+  app.disable('x-powered-by');
 
   // Temporary local-development switch: lets GET /discounts be viewed without logging in.
   // Ignored in production and never applies to deletes.
