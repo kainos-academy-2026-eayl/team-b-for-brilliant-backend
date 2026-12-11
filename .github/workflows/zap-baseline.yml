@@ -10,8 +10,9 @@ on:
 
 permissions: {}
 
+# Scoped per PR so one PR's request never replaces another's pending run; other triggers get a unique group.
 concurrency:
-  group: zap-baseline
+  group: zap-baseline-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: false
 
 jobs:
