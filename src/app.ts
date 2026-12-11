@@ -28,6 +28,10 @@ export function createApp(
   editor = productEditorServices,
 ): Express {
   const app = express();
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+  });
 
   // Temporary local-development switch: lets GET /discounts be viewed without logging in.
   // Ignored in production and never applies to deletes.
