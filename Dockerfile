@@ -6,6 +6,8 @@ RUN apt-get update \
     util-linux mount libmount1 libsmartcols1 bsdutils libblkid1 libuuid1 \
     && rm -rf /var/lib/apt/lists/*
 
+RUN npm install --global --no-audit --no-fund npm@11.21.3
+
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -15,7 +17,9 @@ COPY dist ./dist
 COPY prisma.config.ts ./
 COPY prisma ./prisma
 COPY public ./public
-RUN npm prune --omit=dev
+# Prisma's optional peer dependency can retain TypeScript, but dist is already built.
+RUN npm prune --omit=dev \
+    && rm -f node_modules/@typescript/typescript-*/lib/tsc
 
 ENV NODE_ENV=production
 ENV PORT=3000
