@@ -1,6 +1,13 @@
+import { STATUS_CODES } from 'node:http';
 import { resolve } from 'node:path';
 import cors from 'cors';
-import express, { type Express, type Request, type RequestHandler, type Response } from 'express';
+import express, {
+  type ErrorRequestHandler,
+  type Express,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from 'express';
 import { createAccountDetailsRouter } from './controllers/accountDetails';
 import { authServices, createAuthRouter } from './controllers/auth';
 import { basketRouter } from './controllers/basket';
@@ -28,6 +35,15 @@ export function createApp(
   editor = productEditorServices,
 ): Express {
   const app = express();
+
+  app.use((_req, res, next) => {
+    res.set(
+      'Content-Security-Policy',
+      "default-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
+    );
+    res.set('X-Content-Type-Options', 'nosniff');
+    next();
+  });
 
   // Temporary local-development switch: lets GET /discounts be viewed without logging in.
   // Ignored in production and never applies to deletes.
@@ -61,5 +77,45 @@ export function createApp(
   app.use('/profile', authenticate, profileRouter);
   app.use('/orders', authenticate, ordersRouter);
   app.use('/discounts', authenticate, createDiscountsRouter(discounts, adminOrOpenDiscountReads));
+
+  app.use((_req, res) => {
+    res.status(404).json({ error: 'Not Found' });
+  });
+
+  const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, next) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
+
+    let status = res.statusCode;
+    if (typeof error === 'object' && error !== null) {
+      if (
+        'status' in error &&
+        typeof error.status === 'number' &&
+        Number.isInteger(error.status) &&
+        error.status >= 400 &&
+        error.status < 600
+      ) {
+        status = error.status;
+      } else if (
+        'statusCode' in error &&
+        typeof error.statusCode === 'number' &&
+        Number.isInteger(error.statusCode) &&
+        error.statusCode >= 400 &&
+        error.statusCode < 600
+      ) {
+        status = error.statusCode;
+      }
+    }
+    if (!Number.isInteger(status) || status < 400 || status > 599) {
+      status = 500;
+    }
+    if (status >= 500) {
+      console.error('Unhandled request error', error);
+    }
+    res.status(status).json({ error: STATUS_CODES[status] ?? 'Request failed' });
+  };
+  app.use(errorHandler);
   return app;
 }
