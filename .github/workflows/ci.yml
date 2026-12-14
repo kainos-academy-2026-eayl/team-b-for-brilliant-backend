@@ -325,11 +325,45 @@ jobs:
           target: database:latest
           baseline: ${{ steps.scout-baseline.outputs.database_image }}
 
+      # Scout intermittently returns HTTP 403 within about a second; a genuine finding fails every attempt,
+      # so retry before failing the job.
       - name: Docker Scout
         id: docker-scout
         if: >-
           github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        uses: docker/scout-action@v1
+        with:
+          command: compare
+          image: local://backend
+          to: local://${{ steps.scout-baseline.outputs.image }}
+          ignore-unchanged: true
+          only-severities: critical,high
+          exit-on: vulnerability
+          write-comment: false
+
+      - name: Docker Scout (retry 1)
+        id: docker-scout-retry-1
+        if: steps.docker-scout.outcome == 'failure'
+        continue-on-error: true
+        uses: docker/scout-action@v1
+        with:
+          command: compare
+          image: local://backend
+          to: local://${{ steps.scout-baseline.outputs.image }}
+          ignore-unchanged: true
+          only-severities: critical,high
+          exit-on: vulnerability
+          write-comment: false
+
+      - name: Wait before final Docker Scout retry
+        if: steps.docker-scout-retry-1.outcome == 'failure'
+        run: sleep 30
+
+      - name: Docker Scout (retry 2)
+        id: docker-scout-retry-2
+        if: steps.docker-scout-retry-1.outcome == 'failure'
         uses: docker/scout-action@v1
         with:
           command: compare
