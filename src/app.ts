@@ -35,6 +35,10 @@ export function createApp(
   editor = productEditorServices,
 ): Express {
   const app = express();
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+  });
 
   app.use((_req, res, next) => {
     res.set(
