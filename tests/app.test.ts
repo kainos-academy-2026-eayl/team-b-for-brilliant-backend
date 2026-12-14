@@ -3,8 +3,7 @@ import { test } from 'node:test';
 import request from 'supertest';
 import { createApp } from '../src/app';
 
-test('responses do not disclose the framework', async () => {
-test('responses set X-Content-Type-Options to nosniff', async () => {
+test('responses do not disclose the framework or allow MIME sniffing', async () => {
   const app = createApp();
   const responses = await Promise.all([
     request(app).get('/health').expect(200),
