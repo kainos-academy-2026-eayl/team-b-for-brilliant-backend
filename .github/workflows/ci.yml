@@ -162,7 +162,7 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
         uses: actions/upload-artifact@v6
         with:
-          name: sarif-checkov
+          name: scan-checkov
           path: ${{ runner.temp }}/checkov/checkov.sarif
           retention-days: 1
 
@@ -205,7 +205,7 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
         uses: actions/upload-artifact@v6
         with:
-          name: sarif-codeql
+          name: scan-codeql
           path: ${{ runner.temp }}/codeql/*.sarif
           retention-days: 1
 
@@ -266,7 +266,6 @@ jobs:
       contents: read
       actions: read
       id-token: write
-      pull-requests: write
       security-events: write
     defaults:
       run:
@@ -330,7 +329,7 @@ jobs:
           command: recommendations
           image: local://backend
           summary: true
-          write-comment: ${{ github.event_name == 'pull_request' }}
+          write-comment: false
 
       - name: Report unavailable Scout recommendations
         if: >-
@@ -444,6 +443,33 @@ jobs:
           exit-on: vulnerability
           write-comment: false
 
+      # The PR scan summary reads the overall Docker Scout verdict from this artifact.
+      - name: Record Docker Scout outcome for PR summary
+        if: always() && github.event_name == 'pull_request'
+        env:
+          BASELINE: ${{ steps.scout-baseline.outcome }}
+          FIRST: ${{ steps.docker-scout.outcome }}
+          RETRY_1: ${{ steps.docker-scout-retry-1.outcome }}
+          RETRY_2: ${{ steps.docker-scout-retry-2.outcome }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/scout"
+          if [[ "$FIRST" == success || "$RETRY_1" == success || "$RETRY_2" == success ]]; then
+            outcome=success
+          elif [[ "$BASELINE" != success || "$FIRST" == skipped ]]; then
+            outcome=skipped
+          else
+            outcome=failure
+          fi
+          echo "$outcome" > "$RUNNER_TEMP/scout/docker-scout.gate"
+
+      - name: Upload Docker Scout outcome for PR summary
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v6
+        with:
+          name: scan-docker-scout
+          path: ${{ runner.temp }}/scout/docker-scout.gate
+          retention-days: 1
+
       - name: Check frontend health
         run: curl --fail --retry 10 --retry-connrefused --retry-delay 2 http://localhost:8000/health
 
@@ -451,9 +477,10 @@ jobs:
         if: always()
         run: docker compose down --volumes --remove-orphans
 
-  security-summary:
-    name: Security scan summary
-    needs: [trivy-fs, docker-compose, checkov, codeql]
+  pr-summary:
+    name: PR scan summary
+    # Every scanner job that should appear in the combined PR comment must be listed here and in SCANNERS below.
+    needs: [secret-scan, trivy-fs, docker-compose, checkov, codeql]
     if: >-
       !cancelled() &&
       github.event_name == 'pull_request' &&
@@ -461,9 +488,9 @@ jobs:
       github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # Serialize publishing per PR so runs cannot interleave their comment updates.
+    # Shared with the ZAP workflow, which updates its section of the same comment.
     concurrency:
-      group: security-summary-${{ github.event.pull_request.number }}
+      group: pr-summary-${{ github.event.pull_request.number }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -473,41 +500,51 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Download SARIF reports
+      # Each scanner uploads a `scan-<id>` artifact holding its SARIF report and/or `.gate` outcome file.
+      - name: Download scan reports
+        # No artifacts exist when every scan was skipped, for example after a secret scan failure.
+        continue-on-error: true
         uses: actions/download-artifact@v7
         with:
-          pattern: sarif-*
-          path: sarif
-          merge-multiple: true
+          pattern: scan-*
+          path: scans
 
-      - name: Build summary
+      # To add a scanner: upload a `scan-<id>` artifact from its job, add the job to `needs`, and add an entry here.
+      # `reportless` scanners have no report (pass or fail only); `failSeverity` and `failAction` shape the next step.
+      - name: Collect scan results
         env:
-          SECURITY_TAB_URL: ${{ github.server_url }}/${{ github.repository }}/security/code-scanning?query=pr%3A${{ github.event.pull_request.number }}
-        run: bash .github/scripts/security-summary.sh sarif summary.md
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SCANNERS: |
+            [
+              {"id": "gitleaks", "name": "Gitleaks secret scan", "job": "secret-scan", "reportless": true,
+               "failSeverity": "critical",
+               "failAction": "remove the leaked secret from the flagged commits, rotate it, and rewrite the history (values are redacted in the job log)"},
+              {"id": "project", "name": "Trivy project scan", "job": "trivy-fs"},
+              {"id": "backend-image", "name": "Trivy backend image scan", "job": "docker-compose"},
+              {"id": "database-image", "name": "Trivy database image scan", "job": "docker-compose"},
+              {"id": "docker-scout", "name": "Docker Scout comparison", "job": "docker-compose", "reportless": true,
+               "failSeverity": "high",
+               "failAction": "fix the new critical/high vulnerabilities Docker Scout found in the backend image compared with the dev image (see the Docker Scout step log)"},
+              {"id": "checkov", "name": "Checkov Terraform scan", "job": "checkov"},
+              {"id": "codeql", "name": "CodeQL", "job": "codeql"}
+            ]
+        run: bash .github/scripts/pr-summary.sh collect scans results
 
       - name: Post or update PR comment
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          # A newer commit has been pushed; its own run will publish the current findings.
-          current_sha="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.sha)"
-          if [[ "$current_sha" != "$HEAD_SHA" ]]; then
-            echo "Skipping: $HEAD_SHA is no longer the PR head ($current_sha)."
-            exit 0
-          fi
-
-          comment_id="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
-            --jq '[.[] | select(.body | contains("<!-- security-summary -->"))][0].id // empty' | head -n 1)"
-          if [[ -n "$comment_id" ]]; then
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" -F body=@summary.md
-          else
-            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@summary.md
-          fi
+          SECURITY_TAB_URL: ${{ github.server_url }}/${{ github.repository }}/security/code-scanning?query=pr%3A${{ github.event.pull_request.number }}
+        run: bash .github/scripts/pr-summary.sh publish results ci
 
       - name: Add summary to job summary
-        run: cat summary.md >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          if [[ -f summary.md ]]; then
+            cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   on-merge:
     if: >-
