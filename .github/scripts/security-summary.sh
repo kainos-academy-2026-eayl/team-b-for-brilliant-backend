@@ -19,9 +19,9 @@ files=("$sarif_dir"/*.sarif)
 
 for file in "${files[@]}"; do
   name="$(basename "$file" .sarif)"
-  # Trivy rules carry a CVSS-based security-severity (>= 9 critical, 7-8.9 high); Checkov rules do not.
+  # Trivy rules carry a CVSS-based security-severity (>= 9 critical, 7-8.9 high); Checkov rules do not. CodeQL nests its rules under tool.extensions.
   jq -r --arg name "$name" '
-    ([.runs[].tool.driver.rules[]? | {key: .id, value: ((.properties["security-severity"] // "0") | tonumber)}] | from_entries) as $sev
+    ([.runs[].tool | (.driver.rules[]?, .extensions[]?.rules[]?) | {key: .id, value: ((.properties["security-severity"] // "0") | tonumber)}] | from_entries) as $sev
     | [.runs[].results[]?] as $res
     | ([$sev[]] | any(. > 0)) as $hasSeverity
     | "| \($name) | \($res | length) | "
