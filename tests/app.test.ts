@@ -50,15 +50,18 @@ test('security policy covers malformed requests and unexpected errors', async ()
 });
 
 test('responses set X-Content-Type-Options to nosniff', async () => {
+test('responses do not disclose the framework or allow MIME sniffing', async () => {
   const app = createApp();
   const responses = await Promise.all([
     request(app).get('/health').expect(200),
     request(app).get('/images/product-1.svg').expect(200),
+    request(app).get('/admin/products').expect(401),
     request(app).get('/sitemap.xml').expect(404),
     request(app).get('/unknown').expect(404),
   ]);
 
   for (const response of responses) {
+    assert.equal(response.headers['x-powered-by'], undefined);
     assert.equal(response.headers['x-content-type-options'], 'nosniff');
   }
 });
