@@ -3,7 +3,7 @@ FROM node:22-bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates openssl curl \
     && apt-get install -y --only-upgrade --no-install-recommends \
-    util-linux mount libmount1 libsmartcols1 bsdutils libblkid1 libuuid1 \
+    util-linux mount libmount1 libsmartcols1 bsdutils libblkid1 libuuid1 zlib1g \
     && rm -rf /var/lib/apt/lists/*
 
 RUN npm install --global --no-audit --no-fund npm@11.21.3
@@ -18,12 +18,14 @@ COPY prisma.config.ts ./
 COPY prisma ./prisma
 COPY public ./public
 # Prisma's optional peer dependency can retain TypeScript, but dist is already built.
+# npm is only needed to install dependencies; removing it drops its bundled packages (e.g. tar).
 RUN npm prune --omit=dev \
-    && rm -f node_modules/@typescript/typescript-*/lib/tsc
+    && rm -f node_modules/@typescript/typescript-*/lib/tsc \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 ENV NODE_ENV=production
 ENV PORT=3000
 
 EXPOSE 3000
 
-CMD ["npm", "start"]
+CMD ["node", "dist/index.js"]
