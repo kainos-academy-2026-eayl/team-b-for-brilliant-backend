@@ -233,7 +233,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/zizmor"
-          python3 -m zizmor --format sarif --no-exit-codes .github > "$RUNNER_TEMP/zizmor/zizmor.sarif"
+          "$(python3 -m site --user-base)/bin/zizmor" --format sarif --no-exit-codes .github > "$RUNNER_TEMP/zizmor/zizmor.sarif"
 
       - name: Upload SARIF to Security tab
         if: github.event.pull_request.head.repo.fork != true
