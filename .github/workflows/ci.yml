@@ -169,14 +169,23 @@ jobs:
   e2e:
     name: Test harness gate
     needs: lint-test
+    # Dependabot PRs cannot read E2E_DISPATCH_TOKEN, so the harness is not dispatched for them.
+    if: github.actor != 'dependabot[bot]'
     uses: ./.github/workflows/trigger-e2e.yml
     secrets:
       E2E_DISPATCH_TOKEN: ${{ secrets.E2E_DISPATCH_TOKEN }}
 
   build:
     name: Build
-    needs: [e2e, trivy-fs]
-    if: needs.e2e.outputs.result == 'pass'
+    needs: [lint-test, e2e, trivy-fs]
+    if: >-
+      !cancelled() &&
+      needs.lint-test.result == 'success' &&
+      needs.trivy-fs.result == 'success' &&
+      (
+        needs.e2e.outputs.result == 'pass' ||
+        (github.actor == 'dependabot[bot]' && needs.e2e.result == 'skipped')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -222,6 +231,17 @@ jobs:
       COOKIE_SECRET: ${{ secrets.COOKIE_SECRET }}
 
     steps:
+      # Dependabot PRs cannot read repository secrets, so they use throwaway values.
+      - name: Generate throwaway secrets for Dependabot
+        if: github.actor == 'dependabot[bot]'
+        working-directory: .
+        run: |
+          for name in JWT_SECRET COOKIE_SECRET; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+
       - name: Checkout backend
         uses: actions/checkout@v5
         with:
@@ -248,7 +268,8 @@ jobs:
         if: >-
           (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
           (github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository)
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]')
         continue-on-error: ${{ github.event_name == 'push' }}
         uses: docker/login-action@v4
         with:
@@ -277,7 +298,8 @@ jobs:
       - name: Log in to Azure
         if: >-
           github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]'
         uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -288,7 +310,8 @@ jobs:
         id: scout-baseline
         if: >-
           github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]'
         env:
           ACR_NAME: crbrilliantdev
         run: |
@@ -307,7 +330,8 @@ jobs:
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "database_image=$database_image" >> "$GITHUB_OUTPUT"
 
-      # Baselines are the newest dev images in ACR; they are only available on same-repo pull requests.
+      # Baselines are the newest dev images in ACR; they are only available on same-repo pull requests
+      # (not Dependabot's, which gets no OIDC token or Azure/Docker secrets).
       # Without one the gate fails on every fixable finding (pull requests) or only reports (pushes).
       - name: Trivy backend image scan
         uses: ./team-b-for-brilliant-backend/.github/actions/trivy-gate
