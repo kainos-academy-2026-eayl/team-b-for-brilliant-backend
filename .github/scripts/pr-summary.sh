@@ -74,7 +74,7 @@ collect() {
   mkdir -p "$out_dir"
   shopt -s nullglob
 
-  local count i scanner id job job_result job_output job_url dir sarif_files gate_files gate findings status
+  local count i scanner id job job_result job_output job_url findings_file dir sarif_files gate_files gate findings status
   count="$(jq 'length' <<< "$SCANNERS")"
   for ((i = 0; i < count; i++)); do
     scanner="$(jq -c ".[$i]" <<< "$SCANNERS")"
@@ -131,9 +131,13 @@ collect() {
       esac
     fi
 
-    jq -n --argjson scanner "$scanner" --argjson findings "$findings" --arg status "$status" \
+    # Findings go through a file: a large list would exceed the command-line argument size limit.
+    findings_file="$(mktemp)"
+    printf '%s' "$findings" > "$findings_file"
+    jq -n --argjson scanner "$scanner" --slurpfile findings_file "$findings_file" --arg status "$status" \
       --argjson max "$MAX_STORED_FINDINGS" --arg run_url "${RUN_URL:-}" --arg job_url "$job_url" --argjson order "$i" '
-      def count($s): [$findings[] | select(.severity == $s)] | length;
+      $findings_file[0] as $findings
+      | def count($s): [$findings[] | select(.severity == $s)] | length;
       $scanner + {
         status: $status,
         findingsKnown: (($scanner.reportless // false) | not),
@@ -143,6 +147,7 @@ collect() {
         url: (if $scanner.url then $scanner.url elif $job_url != "" then $job_url elif $run_url != "" then $run_url else null end)
       }
       | del(.reportless, .job)' > "$out_dir/$id.json"
+    rm -f "$findings_file"
   done
 }
 
@@ -257,7 +262,7 @@ RENDER_FILTER='
       $marker,
       "## PR scan summary",
       "",
-      (if $pending then "⏳ **The CI pipeline is still running for this commit.** Only the results below have arrived; this comment updates when it finishes."
+      (if $pending then "ℹ️ **No CI pipeline results are available for this commit.** Only the results below have been reported; CI results are added here if it reports for this commit."
        elif $broken > 0 then "❌ **\($broken) scan\(if $broken == 1 then "" else "s" end) failed or did not report.** \($found) finding\(if $found == 1 then "" else "s" end) in total."
        elif $found > 0 then "⚠️ **\($found) finding\(if $found == 1 then "" else "s" end) reported**, no scan failed."
        else "✅ **All scans passed** with no findings." end),
@@ -274,7 +279,7 @@ RENDER_FILTER='
       (if ($fixsections | length) > 0 then ("### Suggested fixes", "", ($fixsections[]), "") else empty end),
       "### Next steps, most critical first",
       "",
-      (if ($acts | length) == 0 and $pending then "- ⏳ Waiting for the CI pipeline to finish."
+      (if ($acts | length) == 0 and $pending then "- ℹ️ No CI pipeline results are available for this commit."
        elif ($acts | length) == 0 then "- ✅ Nothing to do."
        else (($acts[:$maxacts][] | "- \(.severity | icon) **\(.severity | (.[0:1] | ascii_upcase) + .[1:])**: \(.text)"),
              (if ($acts | length) > $maxacts then "- _…and \(($acts | length) - $maxacts) lower-priority items in the details above_" else empty end))
