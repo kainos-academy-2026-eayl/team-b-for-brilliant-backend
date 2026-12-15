@@ -27,3 +27,81 @@ jobs:
         run: |
           echo "::warning::Dependency review failed. Check the review step logs."
           echo "Dependency review failed. Check the review step logs." >> "$GITHUB_STEP_SUMMARY"
+
+      # The combined PR scan summary comment is built from this result by the publish job.
+      - name: Build result for PR summary
+        if: always()
+        env:
+          OUTCOME: ${{ steps.review.outcome }}
+          VULNERABLE_CHANGES: ${{ steps.review.outputs.vulnerable-changes }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mkdir -p dependency-review-result
+          if [[ "$OUTCOME" == "success" ]]; then
+            status=ok
+          else
+            status=error
+          fi
+          jq -n --arg url "$RUN_URL" --arg status "$status" --arg changes "${VULNERABLE_CHANGES:-[]}" '
+            ($changes | try fromjson catch []) as $changed
+            | [ $changed[]? | . as $c | .vulnerabilities[]?
+                | {severity: ({"critical": "critical", "high": "high", "moderate": "medium", "medium": "medium", "low": "low"}[(.severity // "low") | ascii_downcase] // "low"),
+                   rule: .advisory_ghsa_id,
+                   package: $c.name,
+                   version: $c.version,
+                   title: "\(.advisory_ghsa_id // "advisory") in \($c.name) \($c.version // ""): \(.advisory_summary // "")",
+                   location: $c.manifest,
+                   guide: "Upgrade or replace `\($c.name)`, or remove the dependency; see the advisory for patched versions",
+                   uri: .advisory_url} ] as $findings
+            | {id: "dependency-review", name: "Dependency review", url: $url, findingsKnown: true, findings: $findings,
+               status: (if $status == "error" then "error" elif ($findings | length) > 0 then "warn" else "pass" end)}' \
+            > dependency-review-result/dependency-review.json
+
+      - name: Upload result for PR summary
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: dependency-review-result
+          path: dependency-review-result/dependency-review.json
+          retention-days: 1
+
+  publish:
+    name: Update PR scan summary
+    needs: dependency-review
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Shared with the CI and ZAP workflows so none of them update the combined comment at the same time.
+    concurrency:
+      group: pr-summary-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Download dependency review result
+        uses: actions/download-artifact@v7
+        with:
+          name: dependency-review-result
+          path: results
+
+      - name: Update PR scan summary
+        # Forked and Dependabot PRs get a read-only token; don't fail the run if commenting is not permitted.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SECURITY_TAB_URL: ${{ github.server_url }}/${{ github.repository }}/security/code-scanning?query=pr%3A${{ github.event.pull_request.number }}
+        run: bash .github/scripts/pr-summary.sh publish results dependency-review
+
+      - name: Add summary to job summary
+        run: |
+          if [[ -f summary.md ]]; then
+            cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
