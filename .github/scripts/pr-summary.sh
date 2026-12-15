@@ -228,9 +228,9 @@ RENDER_FILTER='
                   end)} ]
     + ( if $r.status == "fail" and ($f | length) == 0 then
           [{rank: ($r.failSeverity // "high" | rank), severity: ($r.failSeverity // "high"),
-            text: (($r.failAction // "fix the failure reported by this check") + (if $r.url then " ([details](\($r.url)))" else "" end))}]
+            text: (($r.failAction // "fix the failure reported by this scan") + (if $r.url then " ([details](\($r.url)))" else "" end))}]
         elif $r.status == "error" then
-          [{rank: 2, severity: "medium", text: ("no result was produced, re-run the check and review its logs" + (if $r.url then " ([details](\($r.url)))" else "" end))}]
+          [{rank: 2, severity: "medium", text: ("no result was produced, re-run the scan and review its logs" + (if $r.url then " ([details](\($r.url)))" else "" end))}]
         else [] end )
     | sort_by(-.rank);
 
@@ -258,15 +258,15 @@ RENDER_FILTER='
       "## PR scan summary",
       "",
       (if $pending then "⏳ **The CI pipeline is still running for this commit.** Only the results below have arrived; this comment updates when it finishes."
-       elif $broken > 0 then "❌ **\($broken) check\(if $broken == 1 then "" else "s" end) failed or did not report.** \($found) finding\(if $found == 1 then "" else "s" end) in total."
-       elif $found > 0 then "⚠️ **\($found) finding\(if $found == 1 then "" else "s" end) reported**, no check failed."
-       else "✅ **All checks passed** with no findings." end),
+       elif $broken > 0 then "❌ **\($broken) scan\(if $broken == 1 then "" else "s" end) failed or did not report.** \($found) finding\(if $found == 1 then "" else "s" end) in total."
+       elif $found > 0 then "⚠️ **\($found) finding\(if $found == 1 then "" else "s" end) reported**, no scan failed."
+       else "✅ **All scans passed** with no findings." end),
       "",
       (if ($results | length) > 0 then
-         "\($results | length) checks: ✅ \($passed) passed · ⚠️ \($warned) with findings · ❌ \($broken) failed · ⏭️ \($skipped) not run"
+         "\($results | length) scanners: ✅ \($passed) passed · ⚠️ \($warned) with findings · ❌ \($broken) failed · ⏭️ \($skipped) not run"
        else null end),
       "",
-      "| Check | Result | 🔴 Critical | 🟠 High | 🟡 Medium | 🔵 Low |",
+      "| Scanner | Result | 🔴 Critical | 🟠 High | 🟡 Medium | 🔵 Low |",
       "| --- | --- | --- | --- | --- | --- |",
       ($results[] | row(.)),
       "",
