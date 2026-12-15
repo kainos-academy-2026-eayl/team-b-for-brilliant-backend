@@ -38,7 +38,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -72,10 +72,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -105,7 +105,7 @@ jobs:
         id: base-checkout
         if: ${{ !cancelled() && github.event_name == 'pull_request' && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
         continue-on-error: true
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: coverage-base
@@ -134,7 +134,7 @@ jobs:
         id: test-reports
         if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: backend-test-summary
           path: |
@@ -165,14 +165,14 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       # The baseline is the code before this change; findings already in it don't fail the build.
       - name: Checkout baseline
         id: baseline-checkout
         if: env.BASE_SHA != '' && env.BASE_SHA != '0000000000000000000000000000000000000000'
         continue-on-error: true
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.BASE_SHA }}
           path: trivy-baseline
@@ -199,7 +199,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Install Hadolint
         run: |
@@ -251,7 +251,7 @@ jobs:
 
       - name: Upload report for PR summary
         if: always() && github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: scan-hadolint
           path: |
@@ -278,7 +278,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Install Checkov
         run: python3 -m pip install --user checkov==3.4.14
@@ -300,7 +300,7 @@ jobs:
 
       - name: Upload SARIF for PR summary
         if: github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: scan-checkov
           path: ${{ runner.temp }}/checkov/checkov.sarif
@@ -318,7 +318,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
@@ -343,7 +343,7 @@ jobs:
 
       - name: Upload SARIF for PR summary
         if: github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: scan-codeql
           path: ${{ runner.temp }}/codeql/*.sarif
@@ -361,7 +361,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -384,7 +384,7 @@ jobs:
 
       - name: Upload SARIF for PR summary
         if: github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: scan-zizmor
           path: ${{ runner.temp }}/zizmor/zizmor.sarif
@@ -441,10 +441,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -456,7 +456,7 @@ jobs:
         run: npm run build
 
       - name: Upload backend build
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: backend-dist
           path: dist/
@@ -494,19 +494,19 @@ jobs:
           done
 
       - name: Checkout backend
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           path: team-b-for-brilliant-backend
 
       - name: Checkout frontend
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           repository: kainos-academy-2026-eayl/team-b-for-brilliant-frontend
           token: ${{ secrets.BRILLIANT_REPO_TOKEN || github.token }}
           path: team-b-for-brilliant-frontend
 
       - name: Download backend build
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: backend-dist
           path: team-b-for-brilliant-backend/dist
@@ -682,7 +682,7 @@ jobs:
 
       - name: Upload Docker Scout outcome for PR summary
         if: always() && github.event_name != 'push'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: scan-docker-scout
           path: ${{ runner.temp }}/scout/docker-scout.gate
@@ -722,10 +722,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
 
@@ -733,7 +733,7 @@ jobs:
       - name: Download scan reports
         # No artifacts exist when every scan was skipped, for example after a secret scan failure.
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: scan-*
           path: scans
@@ -781,7 +781,7 @@ jobs:
       - name: Download backend test reports
         id: reports
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: backend-test-summary
           path: test-summary-reports
@@ -805,7 +805,7 @@ jobs:
       - name: Download ZAP result
         if: github.event_name != 'pull_request'
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: zap-result
           path: zap-result
@@ -847,7 +847,7 @@ jobs:
 
       - name: Upload nightly health report
         if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: system-health-report
           path: summary.md
@@ -877,19 +877,19 @@ jobs:
     needs: docker-compose
     steps:
         - name: Checkout backend
-          uses: actions/checkout@v5
+          uses: actions/checkout@v7
           with:
             path: team-b-for-brilliant-backend
 
         - name: Checkout frontend
-          uses: actions/checkout@v5
+          uses: actions/checkout@v7
           with:
             repository: kainos-academy-2026-eayl/team-b-for-brilliant-frontend
             token: ${{ secrets.BRILLIANT_REPO_TOKEN || github.token }}
             path: team-b-for-brilliant-frontend
 
         - name: Download backend build
-          uses: actions/download-artifact@v7
+          uses: actions/download-artifact@v8
           with:
             name: backend-dist
             path: team-b-for-brilliant-backend/dist
@@ -955,7 +955,7 @@ jobs:
       ENVIRONMENT: prod
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v4
@@ -1024,7 +1024,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v4
@@ -1036,7 +1036,7 @@ jobs:
       - name: Confirm merged pull request
         id: merged-pr
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             const pullRequests = await github.paginate(
@@ -1087,7 +1087,7 @@ jobs:
 
       - name: Upload Terraform plan
         if: steps.merged-pr.outputs.result == 'true'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: terraform-dev-plan
           path: |
@@ -1132,7 +1132,7 @@ jobs:
       ENVIRONMENT: dev
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v4
@@ -1141,7 +1141,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Download Terraform plan
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: terraform-dev-plan
           path: my-infrastructure
@@ -1164,7 +1164,7 @@ jobs:
           cat release.json
 
       - name: Upload release manifest
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-manifest
           path: my-infrastructure/release.json

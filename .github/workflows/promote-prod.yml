@@ -74,7 +74,7 @@ jobs:
 
       - name: Download release manifest from the given run
         if: inputs.dev_run_id != ''
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: release-manifest
           run-id: ${{ inputs.dev_run_id }}
@@ -135,7 +135,7 @@ jobs:
                  "TF_VAR_database_image=\(.database_image)"' "$m" >> "$GITHUB_ENV"
 
       - name: Check out the exact commit dev was deployed from
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.manifest.outputs.commit }}
 
@@ -180,7 +180,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload prod plan
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: terraform-prod-plan
           path: |
@@ -197,7 +197,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Validate plan run
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           PLAN_RUN_ID: ${{ inputs.plan_run_id }}
         with:
@@ -227,7 +227,7 @@ jobs:
             echo "::error::release_name must start with a lowercase letter and contain only a-z, 0-9, '.', '_' or '-' (max 50 chars)"; exit 1; }
 
       - name: Download reviewed prod plan
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: terraform-prod-plan
           run-id: ${{ inputs.plan_run_id }}
@@ -249,7 +249,7 @@ jobs:
           echo "commit=$(jq -r .commit "$m")" >> "$GITHUB_OUTPUT"
           echo "terraform-version=$(jq -r .terraform_version "$m")" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.metadata.outputs.commit }}
 
@@ -312,7 +312,7 @@ jobs:
 
       # Same artifact name as dev, so this run ID can be passed as dev_run_id to roll back
       - name: Upload prod release manifest
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-manifest
           path: my-infrastructure/release.json
