@@ -1,4 +1,5 @@
 import { json, type Request, type Response, Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import {
   type UniqueEmailResult,
@@ -7,6 +8,26 @@ import {
   verifyCredentials,
 } from '../services/auth';
 import { createSession, endSession, getAuthenticatedUserForToken } from '../services/sessions';
+
+const rateLimitDisabled = () => process.env.RATE_LIMIT_DISABLED === 'true';
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { message: 'Too many requests, please try again later.', error: 'Too many requests' },
+  skip: rateLimitDisabled,
+});
+
+const uniqueEmailLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { message: 'Too many requests, please try again later.', error: 'Too many requests' },
+  skip: rateLimitDisabled,
+});
 
 const verifyBodySchema = z.object({
   email: z.string().min(1),
@@ -55,7 +76,7 @@ export function createAuthRouter(
     res.status(204).end();
   });
 
-  router.post('/verify', async (req: Request, res: Response) => {
+  router.post('/verify', authLimiter, async (req: Request, res: Response) => {
     const body = verifyBodySchema.safeParse(req.body);
     if (!body.success) {
       res.status(400).json({
@@ -90,7 +111,7 @@ export function createAuthRouter(
     }
   });
 
-  router.post('/unique-email', async (req: Request, res: Response) => {
+  router.post('/unique-email', uniqueEmailLimiter, async (req: Request, res: Response) => {
     const body = emailBodySchema.safeParse(req.body);
     if (!body.success) {
       res.status(400).json({ error: 'email is required' });
