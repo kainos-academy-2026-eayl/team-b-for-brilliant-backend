@@ -19,7 +19,7 @@ const authLimiter = rateLimit({
 
 const uniqueEmailLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  limit: 10,
+  limit: 30,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { message: 'Too many requests, please try again later.', error: 'Too many requests' },
