@@ -90,6 +90,7 @@ jobs:
         id: test
         env:
           NODE_OPTIONS: --test-reporter=spec --test-reporter-destination=stdout --test-reporter=${{ github.workspace }}/.github/scripts/test-count-reporter.mjs --test-reporter-destination=${{ runner.temp }}/backend-tests.json
+          RATE_LIMIT_DISABLED: 'true'
         run: |
           npx c8 --all --include='src/**/*.ts' --exclude='src/generated/**' --exclude='src/**/*.test.ts' \
             --reporter=json-summary --reports-dir="$RUNNER_TEMP/coverage-current" npm test
@@ -108,6 +109,8 @@ jobs:
         if: ${{ !cancelled() && steps.base-checkout.outcome == 'success' }}
         continue-on-error: true
         working-directory: coverage-base
+        env:
+          RATE_LIMIT_DISABLED: 'true'
         run: |
           npm ci
           npm run prisma:generate
