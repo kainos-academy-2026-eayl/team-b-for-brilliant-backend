@@ -85,6 +85,74 @@ No vulnerable dependencies were found at commit `cc90d9f`:
 | Imports from the Asset page created separate "AdHoc Import" engagements | Deleted them and imported from inside the engagement |
 | `npm audit` exits with a non-zero code when it finds vulnerabilities | Expected; the JSON file is still written |
 
+## Importing secret scans (Gitleaks)
+
+### Goal
+Track any secrets accidentally committed to the repo in DefectDojo.
+
+### Install and run the scan (from the backend repo root)
+```bash
+brew install gitleaks
+gitleaks git --redact --report-format json --report-path /tmp/gitleaks.json --exit-code 0 .
+```
+
+| Flag | Why |
+|---|---|
+| `git` | Scans the full commit history, so secrets that were committed and later deleted are still found |
+| `--redact` | Replaces secret values with `REDACTED` in the output and report |
+| `--report-format json` / `--report-path` | JSON report for DefectDojo, written to `/tmp` so it is never committed |
+| `--exit-code 0` | Stops the command failing when leaks are found, so the report is still produced cleanly |
+
+### Import into DefectDojo
+Engagement **Stretch Goal - Security Review** → Tests **≡** → **Import Scan Results**:
+
+| Field | Value |
+|---|---|
+| Scan type | `Gitleaks Scan` |
+| Report file | `/tmp/gitleaks.json` |
+| Build id | `local-gitleaks-8.30.1` |
+| Tags | `gitleaks`, `secret-scan`, `owasp-a04`, `KAN-153` |
+
+Other fields as for the dependency scans: Environment `Development`, Version `0.1.0`,
+Branch `main`, commit `b9b7e79`, Active `Force to True`.
+
+### Result
+Gitleaks reported **14 leaks**, all the same value at `tests/authLifecycle.test.ts:48`
+seen in 14 different commits. DefectDojo deduplicated these into **1 finding**, which was
+reviewed and closed as a **false positive**.
+No real secrets were found, so nothing needed to be rotated or flagged to the team.
+
+| Finding | File | Decision | Reason |
+|---|---|---|---|
+| Hard-coded JSON Web Token (High) | `tests/authLifecycle.test.ts` | False positive | Intentionally unsigned test JWT (`alg: none`, `sub: customer-1`, no signature) used to check that `/auth/session` rejects unsigned tokens with 401. Contains no secret and cannot be used to authenticate. |
+
+Gitleaks test in the engagement (1 finding, 0 active, 1 mitigated):
+
+![DefectDojo Gitleaks test](images/defectdojo-gitleaks.png)
+
+Finding marked Inactive, Mitigated, False Positive:
+
+![Gitleaks finding marked as false positive](images/defectdojo-gitleaks-false-positive.png)
+
+Review note on the finding:
+
+![Gitleaks false positive review note](images/defectdojo-gitleaks-note.png)
+
+### Triage process for future findings
+- **False positive** (test fixtures, example values, placeholders): untick **Active**, tick
+  **False Positive**, and add a note explaining why.
+- **Real secret**: flag it to the team straight away, then rotate or revoke the secret.
+  Removing it from the code is not enough because it stays in git history.
+  Keep the finding **Active** and **Verified** until it has been rotated. Never paste the secret value.
+
+### Problems and fixes
+| Problem | Fix |
+|---|---|
+| Gitleaks was only installed in CI, not locally | Installed it with `brew install gitleaks` |
+| Saving a finding as both **Verified** and **False Positive** failed ("False positive findings cannot be verified") | In DefectDojo, Verified means "confirmed real", so left it unticked; the review is recorded by the note and "Last Reviewed" |
+
 ## Related Jira tickets
 - KAN-151 – Set up DefectDojo locally using Docker
+- KAN-152 – Import dependency scan results (Trivy and npm audit) into DefectDojo
+- KAN-153 – Import secret scan results (Gitleaks) into DefectDojo
 
