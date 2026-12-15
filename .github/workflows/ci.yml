@@ -787,6 +787,7 @@ jobs:
           else
             echo "::warning::Test and coverage summary generation failed; check the logs."
             jq -n '{kind: "test-summary", markdown: "## Test and coverage summary\n\nTest and coverage results are unavailable."}' > results/test-summary.json
+          fi
       # ZAP builds its own result file (see zap-baseline.yml); it only exists on nightly runs.
       - name: Download ZAP result
         if: github.event_name != 'pull_request'
