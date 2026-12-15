@@ -19,6 +19,7 @@ permissions: {}
 
 jobs:
   dispatch:
+    permissions: read
     name: Dispatch and wait for test harness
     # Dependabot cannot read E2E_DISPATCH_TOKEN, including on its own branch pushes.
     if: github.actor != 'dependabot[bot]'
@@ -38,6 +39,8 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           SHA: ${{ github.sha }}
           REF: ${{ github.ref_name }}
+          PR_TITLE: ${{ github.event.pull_request.title || github.event.head_commit.message }}
+          PR_LOOKUP_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
             echo "::error::E2E_DISPATCH_TOKEN must be configured to dispatch and read test harness runs."
@@ -50,6 +53,7 @@ jobs:
             -f "client_payload[sha]=$SHA" \
             -f "client_payload[ref]=$REF" \
             -f "client_payload[request_id]=$REQUEST_ID"
+            -f "client_payload[pr_title]=$PR_TITLE"
 
       - name: Wait for test harness result
         id: wait
@@ -63,7 +67,7 @@ jobs:
                 -f event=repository_dispatch -f "created=>=$DISPATCHED_AT" \
                 -f per_page=100 --paginate --slurp)
               run_id=$(jq -r --arg request_id "$REQUEST_ID" \
-                'first(.[].workflow_runs[] | select(.display_title == $request_id) | .id) // empty' \
+                'first(.[].workflow_runs[] | select(.display_title | endswith("[" + $request_id + "]")) | .id) // empty' \
                 <<< "$runs")
             fi
 
