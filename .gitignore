@@ -19,3 +19,4 @@ presentations
 *.tfstate.*
 *.tfplan
 *.terraform.tfvars
+code_reviews/

@@ -14,6 +14,7 @@
 #   action:   {severity, text} (extra next steps; steps for findings and failures are derived automatically)
 # Results are tagged with a source (for example `ci` or `zap`). Publishing replaces only the results from
 # that source, so scanners in different workflows can share one comment.
+# A result with kind "test-summary" contains Markdown displayed separately from the scanner results.
 #
 # To add a scanner to the CI summary, give its job a `scan-<id>` artifact (any *.sarif files and an optional
 # <name>.gate file holding success|failure|skipped), add the job to `needs:`, and add it to SCANNERS in ci.yml.
@@ -244,7 +245,8 @@ RENDER_FILTER='
         + ["", "</details>", ""] ) | join("\n")
       end;
 
-  . as $results
+  ([.[] | select(.kind == "test-summary")][0].markdown // null) as $testSummary
+  | map(select(.kind != "test-summary")) as $results
   | ($results | map(select(.source == "ci")) | length == 0) as $pending
   | ($results | map(select(.status == "fail" or .status == "error")) | length) as $broken
   | ($results | map(.counts // {} | [.[]] | add // 0) | add // 0) as $found
@@ -281,6 +283,7 @@ RENDER_FILTER='
              (if ($acts | length) > $maxacts then "- _…and \(($acts | length) - $maxacts) lower-priority items in the details above_" else empty end))
        end),
       "",
+      (if $testSummary then $testSummary, "" else empty end),
       "<sub>" + ([ (if $head != "" then "Commit `\($head[0:7])`" else empty end),
                   (if $sectab != "" then "[Security tab](\($sectab))" else empty end),
                   $footer ] | join(" · ")) + "</sub>"
