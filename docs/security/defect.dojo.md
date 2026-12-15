@@ -45,5 +45,46 @@ and an Engagement ready for scan imports.
 
 ![DefectDojo asset page](images/defectdojo-asset.png)
 
+## Importing dependency scans (Trivy and npm audit)
+
+### Goal
+See vulnerable packages from Trivy and npm audit in one place
+(OWASP Top 10 A03: Software Supply Chain Failures).
+
+### Run the scans (from the backend repo root)
+```bash
+trivy fs --scanners vuln --include-dev-deps --format json -o /tmp/trivy.json .
+npm audit --json > /tmp/npm-audit.json
+```
+
+### Import into DefectDojo
+Engagement **Stretch Goal - Security Review** → Tests **≡** → **Import Scan Results**:
+
+| Field | Trivy | npm audit |
+|---|---|---|
+| Scan type | `Trivy Scan` | `NPM Audit v7+ Scan` |
+| Report file | `/tmp/trivy.json` | `/tmp/npm-audit.json` |
+| Build id | `local-trivy-0.77.0` | `local-npm-audit-10.9.9` |
+
+Both imports used: Environment `Development`, Version `0.1.0`, Branch `main`,
+commit `cc90d9f`, Active `Force to True`, tags `dependency-scan`, `sca`,
+`owasp-a03`, `KAN-152`.
+
+### Result
+No vulnerable dependencies were found at commit `cc90d9f`:
+- Trivy: 0 findings (scanned `package-lock.json`, including dev dependencies)
+- npm audit: 0 findings across 341 dependencies
+
+![DefectDojo findings](images/defectdojo-findings.png)
+
+### Problems and fixes
+| Problem | Fix |
+|---|---|
+| Docker `aquasec/trivy` failed with `x509: certificate signed by unknown authority` (corporate TLS inspection) | Used the Homebrew `trivy` install instead |
+| Ran Trivy from the `django-DefectDojo` folder by mistake | Re-ran it from the backend repo root |
+| Imports from the Asset page created separate "AdHoc Import" engagements | Deleted them and imported from inside the engagement |
+| `npm audit` exits with a non-zero code when it finds vulnerabilities | Expected; the JSON file is still written |
+
 ## Related Jira tickets
 - KAN-151 – Set up DefectDojo locally using Docker
+
