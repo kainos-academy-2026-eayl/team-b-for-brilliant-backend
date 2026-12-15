@@ -8,62 +8,16 @@ permissions:
 
 jobs:
   dependency-review:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Review dependency changes
-        id: review
-        uses: actions/dependency-review-action@v5
-        continue-on-error: true
-        with:
-          warn-only: true
-          fail-on-scopes: runtime, development, unknown
-
-      - name: Report review failure
-        if: steps.review.outcome == 'failure'
-        run: |
-          echo "::warning::Dependency review failed. Check the review step logs."
-          echo "Dependency review failed. Check the review step logs." >> "$GITHUB_STEP_SUMMARY"
-
-      # The combined PR scan summary comment is built from this result by the publish job.
-      - name: Build result for PR summary
-        if: always()
-        env:
-          OUTCOME: ${{ steps.review.outcome }}
-          VULNERABLE_CHANGES: ${{ steps.review.outputs.vulnerable-changes }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          mkdir -p dependency-review-result
-          if [[ "$OUTCOME" == "success" ]]; then
-            status=ok
-          else
-            status=error
-          fi
-          jq -n --arg url "$RUN_URL" --arg status "$status" --arg changes "${VULNERABLE_CHANGES:-[]}" '
-            ($changes | try fromjson catch []) as $changed
-            | [ $changed[]? | . as $c | .vulnerabilities[]?
-                | {severity: ({"critical": "critical", "high": "high", "moderate": "medium", "medium": "medium", "low": "low"}[(.severity // "low") | ascii_downcase] // "low"),
-                   rule: .advisory_ghsa_id,
-                   package: $c.name,
-                   version: $c.version,
-                   title: "\(.advisory_ghsa_id // "advisory") in \($c.name) \($c.version // ""): \(.advisory_summary // "")",
-                   location: $c.manifest,
-                   guide: "Upgrade or replace `\($c.name)`, or remove the dependency; see the advisory for patched versions",
-                   uri: .advisory_url} ] as $findings
-            | {id: "dependency-review", name: "Dependency review", url: $url, findingsKnown: true, findings: $findings,
-               status: (if $status == "error" then "error" elif ($findings | length) > 0 then "warn" else "pass" end)}' \
-            > dependency-review-result/dependency-review.json
-
-      - name: Upload result for PR summary
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: dependency-review-result
-          path: dependency-review-result/dependency-review.json
-          retention-days: 1
+    name: OSV dependency scan
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@v2.7.1
+    with:
+      scan-args: --lockfile=./package-lock.json
+      fail-on-vuln: false
+      upload-sarif: false
 
   publish:
     name: Update PR scan summary
@@ -84,10 +38,24 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Download dependency review result
+        id: download
+        if: needs.dependency-review.result == 'success'
+        continue-on-error: true
         uses: actions/download-artifact@v7
         with:
-          name: dependency-review-result
-          path: results
+          name: OSV Scanner SARIF file
+          path: scans/scan-dependency-review
+
+      - name: Report missing dependency review result
+        if: steps.download.outcome == 'failure'
+        run: echo "::warning::OSV dependency scan report is unavailable; check the scan job."
+
+      - name: Collect dependency review result
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SCANNERS: '[{"id": "dependency-review", "name": "OSV dependency scan", "job": "dependency-review"}]'
+        run: bash .github/scripts/pr-summary.sh collect scans results
 
       - name: Update PR scan summary
         # Forked and Dependabot PRs get a read-only token; don't fail the run if commenting is not permitted.
