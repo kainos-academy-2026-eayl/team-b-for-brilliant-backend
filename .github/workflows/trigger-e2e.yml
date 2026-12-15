@@ -102,8 +102,8 @@ jobs:
           HARNESS_RUN_ID: ${{ steps.wait.outputs.run_id }}
         run: |
           set -euo pipefail
-          artifact_id=$(gh api "repos/$HARNESS_REPO/actions/runs/$HARNESS_RUN_ID/artifacts" --paginate --slurp \
-            --jq '[.[].artifacts[] | select(.name == "playwright-test-totals" and .expired == false)] | sort_by(.created_at) | last | .id // empty')
+          artifact_id=$(gh api "repos/$HARNESS_REPO/actions/runs/$HARNESS_RUN_ID/artifacts" --paginate --slurp |
+            jq -r '[.[].artifacts[] | select(.name == "playwright-test-totals" and .expired == false)] | sort_by(.created_at) | last | .id // empty')
           if [ -z "$artifact_id" ]; then
             echo "::warning::Playwright test totals were not uploaded by the harness."
             exit 1

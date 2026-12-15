@@ -14,11 +14,12 @@ allows Build, Docker Compose and the dependent deployment job to proceed.
 Harness failure, cancellation or a 40-minute wait timeout blocks those stages.
 The dispatch starts a workflow in the harness, not another backend workflow.
 
-The Actions **Test and coverage summary** shows backend and Playwright test
-totals. Backend line coverage includes all `src/**/*.ts` files except generated
-code and test files. PR runs compare coverage against a separate run of the
-base commit; pushes have no base comparison. Playwright's flaky tests count as
-passed and are also listed separately. Missing reports are marked unavailable.
+The shared PR comment and its Actions job summary show backend and Playwright
+test totals. Backend line coverage includes all `src/**/*.ts`
+files except generated code and test files. PR runs compare coverage against a
+separate run of the base commit. Playwright's
+flaky tests count as passed and are also listed separately. Missing reports are
+marked unavailable.
 The harness summary changes must be merged to its default branch before
 dispatched runs can supply Playwright totals.
 

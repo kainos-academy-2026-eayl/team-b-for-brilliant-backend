@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const summaryScript = fileURLToPath(new URL('./test-summary.mjs', import.meta.url));
 const reporter = fileURLToPath(new URL('./test-count-reporter.mjs', import.meta.url));
+const prSummary = fileURLToPath(new URL('./pr-summary.sh', import.meta.url));
 
 function temporaryDirectory(context) {
   const dir = mkdtempSync(join(tmpdir(), 'test-summary-'));
@@ -113,4 +114,55 @@ test('reporter records aggregate totals including failures and skips', (context)
   assert.equal(counts.failed, 1);
   assert.equal(counts.skipped, 1);
   assert.equal(counts.cancelled, 0);
+});
+
+test('PR comment keeps test results when scan sources update', (context) => {
+  const dir = temporaryDirectory(context);
+  const ciResults = join(dir, 'ci');
+  const zap = join(dir, 'zap');
+  mkdirSync(ciResults);
+  mkdirSync(zap);
+  writeFileSync(
+    join(ciResults, 'scanner.json'),
+    JSON.stringify({ id: 'ci', name: 'CI scanner', status: 'pass', findingsKnown: false }),
+  );
+  writeFileSync(
+    join(ciResults, 'tests.json'),
+    JSON.stringify({
+      kind: 'test-summary',
+      markdown: '## Test and coverage summary\n\n| Playwright | 4 | 1 | 2 |',
+    }),
+  );
+  writeFileSync(
+    join(zap, 'scanner.json'),
+    JSON.stringify({ id: 'zap', name: 'ZAP scanner', status: 'pass', findingsKnown: false }),
+  );
+  const first = join(dir, 'first.md');
+  const second = join(dir, 'second.md');
+  const third = join(dir, 'third.md');
+  function render(existing, results, source, output) {
+    const result = spawnSync('bash', [prSummary, 'render', existing, results, source, output], {
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return readFileSync(output, 'utf8');
+  }
+  render('-', ciResults, 'ci', first);
+  const withZap = render(first, zap, 'zap', second);
+  assert.match(withZap, /CI scanner/);
+  assert.match(withZap, /ZAP scanner/);
+  assert.match(withZap, /\| Playwright \| 4 \| 1 \| 2 \|/);
+  assert.match(withZap, /All scans passed/);
+
+  writeFileSync(
+    join(ciResults, 'tests.json'),
+    JSON.stringify({
+      kind: 'test-summary',
+      markdown: 'Test and coverage results are unavailable.',
+    }),
+  );
+  const updated = render(second, ciResults, 'ci', third);
+  assert.match(updated, /Test and coverage results are unavailable/);
+  assert.doesNotMatch(updated, /\| Playwright \| 4 \| 1 \| 2 \|/);
+  assert.match(updated, /ZAP scanner/);
 });
