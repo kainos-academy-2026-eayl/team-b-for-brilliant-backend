@@ -9,12 +9,15 @@ import {
 } from '../services/auth';
 import { createSession, endSession, getAuthenticatedUserForToken } from '../services/sessions';
 
+const rateLimitDisabled = () => process.env.RATE_LIMIT_DISABLED === 'true';
+
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   limit: 10,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { message: 'Too many requests, please try again later.', error: 'Too many requests' },
+  skip: rateLimitDisabled,
 });
 
 const uniqueEmailLimiter = rateLimit({
@@ -23,6 +26,7 @@ const uniqueEmailLimiter = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { message: 'Too many requests, please try again later.', error: 'Too many requests' },
+  skip: rateLimitDisabled,
 });
 
 const verifyBodySchema = z.object({

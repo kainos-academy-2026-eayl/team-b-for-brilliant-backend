@@ -6,12 +6,15 @@ import { registerSchema } from '../schemas/registration';
 import { registerCustomer } from '../services/registration';
 import { createSession } from '../services/sessions';
 
+const rateLimitDisabled = () => process.env.RATE_LIMIT_DISABLED === 'true';
+
 const registerLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   limit: 10,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { message: 'Too many requests, please try again later.', error: 'Too many requests' },
+  skip: rateLimitDisabled,
 });
 
 export function createRegistrationRouter(register: typeof registerCustomer = registerCustomer) {
