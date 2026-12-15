@@ -1,5 +1,7 @@
 FROM node:22-bookworm-slim
 
+# Unpinned on purpose: the base image tracks Debian security updates, so exact apt versions would break builds.
+# hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates openssl curl \
     && apt-get install -y --only-upgrade --no-install-recommends \
