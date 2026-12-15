@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim
+FROM node:26-bookworm-slim
 
 # Unpinned on purpose: the base image tracks Debian security updates, so exact apt versions would break builds.
 # hadolint ignore=DL3008
