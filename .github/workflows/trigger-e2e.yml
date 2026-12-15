@@ -19,7 +19,8 @@ permissions: {}
 
 jobs:
   dispatch:
-    permissions: read
+    permissions:
+      pull-requests: read
     name: Dispatch and wait for test harness
     # Dependabot cannot read E2E_DISPATCH_TOKEN, including on its own branch pushes.
     if: github.actor != 'dependabot[bot]'
