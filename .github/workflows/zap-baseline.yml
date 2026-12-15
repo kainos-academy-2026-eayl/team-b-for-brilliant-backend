@@ -2,8 +2,8 @@ name: ZAP baseline scan
 
 on:
   schedule:
-    # 08:00 UTC every day (GitHub cron is always UTC).
-    - cron: "0 8 * * *"
+    # 00:00 UTC every day (GitHub cron is always UTC), alongside the nightly CI health check.
+    - cron: "0 0 * * *"
   pull_request:
     types: [labeled]
   workflow_dispatch:

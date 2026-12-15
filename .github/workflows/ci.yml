@@ -16,6 +16,13 @@ on:
       - main
       - master
 
+  # Nightly health check of the default branch: runs every scan and publishes the report to the run summary.
+  schedule:
+    # 00:00 UTC every day (GitHub cron is always UTC).
+    - cron: "0 0 * * *"
+
+  workflow_dispatch:
+
 permissions:
   contents: read
 
@@ -44,11 +51,10 @@ jobs:
       - name: Scan commits for secrets
         shell: bash
         run: |
-          : "${BASE_SHA:?Missing base SHA}"
           : "${HEAD_SHA:?Missing head SHA}"
 
-          if [[ "$BASE_SHA" =~ ^0{40}$ ]]; then
-            # Initial push: scan all history reachable from the new head.
+          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0{40}$ ]]; then
+            # Initial push or scheduled run: scan all history reachable from the head.
             log_opts="$HEAD_SHA"
           else
             git cat-file -e "${BASE_SHA}^{commit}"
@@ -193,7 +199,7 @@ jobs:
           category: hadolint
 
       - name: Upload report for PR summary
-        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
+        if: always() && github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
         uses: actions/upload-artifact@v6
         with:
           name: scan-hadolint
@@ -242,7 +248,7 @@ jobs:
           category: checkov
 
       - name: Upload SARIF for PR summary
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
+        if: github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
         uses: actions/upload-artifact@v6
         with:
           name: scan-checkov
@@ -285,7 +291,7 @@ jobs:
           upload: ${{ github.event.pull_request.head.repo.fork == true && 'never' || 'always' }}
 
       - name: Upload SARIF for PR summary
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
+        if: github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
         uses: actions/upload-artifact@v6
         with:
           name: scan-codeql
@@ -326,7 +332,7 @@ jobs:
           category: zizmor
 
       - name: Upload SARIF for PR summary
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
+        if: github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
         uses: actions/upload-artifact@v6
         with:
           name: scan-zizmor
@@ -352,7 +358,9 @@ jobs:
       needs.hadolint.result == 'success' &&
       (
         needs.e2e.outputs.result == 'pass' ||
-        (github.actor == 'dependabot[bot]' && needs.e2e.result == 'skipped')
+        (github.actor == 'dependabot[bot]' && needs.e2e.result == 'skipped') ||
+        github.event_name == 'schedule' ||
+        github.event_name == 'workflow_dispatch'
       )
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -570,7 +578,7 @@ jobs:
 
       # The PR scan summary reads the overall Docker Scout verdict from this artifact.
       - name: Record Docker Scout outcome for PR summary
-        if: always() && github.event_name == 'pull_request'
+        if: always() && github.event_name != 'push'
         env:
           BASELINE: ${{ steps.scout-baseline.outcome }}
           FIRST: ${{ steps.docker-scout.outcome }}
@@ -588,7 +596,7 @@ jobs:
           echo "$outcome" > "$RUNNER_TEMP/scout/docker-scout.gate"
 
       - name: Upload Docker Scout outcome for PR summary
-        if: always() && github.event_name == 'pull_request'
+        if: always() && github.event_name != 'push'
         uses: actions/upload-artifact@v6
         with:
           name: scan-docker-scout
@@ -603,19 +611,25 @@ jobs:
         run: docker compose down --volumes --remove-orphans
 
   pr-summary:
-    name: PR scan summary
-    # Every scanner job (and the test harness) that should appear in the combined PR comment must be listed here and in SCANNERS below.
+    name: PR scan summary / nightly health report
+    # Every scanner job (and the test harness) that should appear in the combined PR comment or nightly report must be listed here and in SCANNERS below.
     needs: [secret-scan, trivy-fs, docker-compose, e2e, hadolint, checkov, codeql, zizmor]
     if: >-
       !cancelled() &&
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.fork != true &&
-      github.actor != 'dependabot[bot]'
+      (
+        github.event_name == 'schedule' ||
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.fork != true &&
+          github.actor != 'dependabot[bot]'
+        )
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Shared with the ZAP workflow, which updates its section of the same comment.
     concurrency:
-      group: pr-summary-${{ github.event.pull_request.number }}
+      group: pr-summary-${{ github.event.pull_request.number || github.run_id }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -666,6 +680,7 @@ jobs:
         run: bash .github/scripts/pr-summary.sh collect scans results
 
       - name: Post or update PR comment
+        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -673,6 +688,26 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           SECURITY_TAB_URL: ${{ github.server_url }}/${{ github.repository }}/security/code-scanning?query=pr%3A${{ github.event.pull_request.number }}
         run: bash .github/scripts/pr-summary.sh publish results ci
+
+      # Nightly runs have no pull request to comment on, so the same report goes to the run summary and an artifact.
+      - name: Render nightly health report
+        if: github.event_name != 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.sha }}
+          SECURITY_TAB_URL: ${{ github.server_url }}/${{ github.repository }}/security/code-scanning
+          SUMMARY_TITLE: System health report
+          SUMMARY_FOOTER: Nightly health check (00:00 UTC)
+          SUMMARY_NO_STATE: "1"
+        run: bash .github/scripts/pr-summary.sh render - results ci summary.md
+
+      - name: Upload nightly health report
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v6
+        with:
+          name: system-health-report
+          path: summary.md
+          retention-days: 30
+          if-no-files-found: error
 
       - name: Add summary to job summary
         run: |
