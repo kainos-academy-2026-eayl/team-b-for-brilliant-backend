@@ -86,9 +86,6 @@ jobs:
       - name: Generate Prisma client
         run: npm run prisma:generate
 
-      - name: Lint Fix
-        run: npm run lint:fix
-
       - name: Lint
         run: npm run lint
 
