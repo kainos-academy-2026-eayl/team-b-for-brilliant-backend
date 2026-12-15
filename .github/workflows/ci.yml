@@ -348,6 +348,16 @@ jobs:
     secrets:
       E2E_DISPATCH_TOKEN: ${{ secrets.E2E_DISPATCH_TOKEN }}
 
+  # Nightly only; on pull requests ZAP runs from its own workflow when the PR is labelled `ZAP`.
+  zap:
+    name: ZAP baseline scan
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/zap-baseline.yml
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+
   build:
     name: Build
     needs: [lint-test, e2e, trivy-fs, hadolint]
@@ -613,7 +623,7 @@ jobs:
   pr-summary:
     name: PR scan summary / nightly health report
     # Every scanner job (and the test harness) that should appear in the combined PR comment or nightly report must be listed here and in SCANNERS below.
-    needs: [secret-scan, trivy-fs, docker-compose, e2e, hadolint, checkov, codeql, zizmor]
+    needs: [secret-scan, trivy-fs, docker-compose, e2e, hadolint, checkov, codeql, zizmor, zap]
     if: >-
       !cancelled() &&
       (
@@ -678,6 +688,29 @@ jobs:
               {"id": "zizmor", "name": "zizmor workflow scan", "job": "zizmor"}
             ]
         run: bash .github/scripts/pr-summary.sh collect scans results
+
+      # ZAP builds its own result file (see zap-baseline.yml); it only exists on nightly runs.
+      - name: Download ZAP result
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: zap-result
+          path: zap-result
+
+      - name: Add ZAP result to report
+        if: github.event_name != 'pull_request'
+        env:
+          ZAP_JOB_RESULT: ${{ needs.zap.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [[ -f zap-result/zap.json ]]; then
+            # Listed after the CI scanners.
+            jq '. + {order: 100}' zap-result/zap.json > results/zap.json
+          elif [[ "$ZAP_JOB_RESULT" != "skipped" ]]; then
+            jq -n --arg url "$RUN_URL" \
+              '{id: "zap", name: "ZAP baseline scan", url: $url, findingsKnown: false, findings: [], status: "error", order: 100}' > results/zap.json
+          fi
 
       - name: Post or update PR comment
         if: github.event_name == 'pull_request'
