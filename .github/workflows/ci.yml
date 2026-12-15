@@ -648,7 +648,7 @@ jobs:
                "failSeverity": "high",
                "failAction": "fix the new critical/high vulnerabilities Docker Scout found in the backend image compared with the dev image (see the Docker Scout step log)"},
               {"id": "hadolint", "name": "Hadolint Dockerfile lint", "job": "hadolint",
-               "failSeverity": "high",
+               "failSeverity": "medium",
                "failAction": "fix the Dockerfile warnings and errors Hadolint reported (see the Lint Dockerfiles step log)"},
               {"id": "checkov", "name": "Checkov Terraform scan", "job": "checkov"},
               {"id": "codeql", "name": "CodeQL", "job": "codeql"},
