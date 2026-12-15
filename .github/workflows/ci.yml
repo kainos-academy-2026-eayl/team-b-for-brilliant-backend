@@ -16,6 +16,13 @@ on:
       - main
       - master
 
+  # Nightly health check of the default branch: runs every scan and publishes the report to the run summary.
+  schedule:
+    # 00:00 UTC every day (GitHub cron is always UTC).
+    - cron: "0 0 * * *"
+
+  workflow_dispatch:
+
 permissions:
   contents: read
 
@@ -44,11 +51,10 @@ jobs:
       - name: Scan commits for secrets
         shell: bash
         run: |
-          : "${BASE_SHA:?Missing base SHA}"
           : "${HEAD_SHA:?Missing head SHA}"
 
-          if [[ "$BASE_SHA" =~ ^0{40}$ ]]; then
-            # Initial push: scan all history reachable from the new head.
+          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0{40}$ ]]; then
+            # Initial push or scheduled run: scan all history reachable from the head.
             log_opts="$HEAD_SHA"
           else
             git cat-file -e "${BASE_SHA}^{commit}"
@@ -244,7 +250,7 @@ jobs:
           category: hadolint
 
       - name: Upload report for PR summary
-        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
+        if: always() && github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
         uses: actions/upload-artifact@v6
         with:
           name: scan-hadolint
@@ -293,7 +299,7 @@ jobs:
           category: checkov
 
       - name: Upload SARIF for PR summary
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
+        if: github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
         uses: actions/upload-artifact@v6
         with:
           name: scan-checkov
@@ -336,7 +342,7 @@ jobs:
           upload: ${{ github.event.pull_request.head.repo.fork == true && 'never' || 'always' }}
 
       - name: Upload SARIF for PR summary
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
+        if: github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
         uses: actions/upload-artifact@v6
         with:
           name: scan-codeql
@@ -377,7 +383,7 @@ jobs:
           category: zizmor
 
       - name: Upload SARIF for PR summary
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true
+        if: github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
         uses: actions/upload-artifact@v6
         with:
           name: scan-zizmor
@@ -393,6 +399,16 @@ jobs:
     secrets:
       E2E_DISPATCH_TOKEN: ${{ secrets.E2E_DISPATCH_TOKEN }}
 
+  # Nightly only; on pull requests ZAP runs from its own workflow when the PR is labelled `ZAP`.
+  zap:
+    name: ZAP baseline scan
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/zap-baseline.yml
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+
   build:
     name: Build
     needs: [lint-test, e2e, trivy-fs, hadolint]
@@ -403,7 +419,9 @@ jobs:
       needs.hadolint.result == 'success' &&
       (
         needs.e2e.outputs.result == 'pass' ||
-        (github.actor == 'dependabot[bot]' && needs.e2e.result == 'skipped')
+        (github.actor == 'dependabot[bot]' && needs.e2e.result == 'skipped') ||
+        github.event_name == 'schedule' ||
+        github.event_name == 'workflow_dispatch'
       )
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -487,10 +505,12 @@ jobs:
         id: docker-login
         if: >-
           (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          github.event_name == 'schedule' ||
+          github.event_name == 'workflow_dispatch' ||
           (github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
           github.actor != 'dependabot[bot]')
-        continue-on-error: ${{ github.event_name == 'push' }}
+        continue-on-error: ${{ github.event_name != 'pull_request' }}
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKER_USER }}
@@ -517,9 +537,11 @@ jobs:
 
       - name: Log in to Azure
         if: >-
-          github.event_name == 'pull_request' &&
+          github.event_name == 'schedule' ||
+          github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
-          github.actor != 'dependabot[bot]'
+          github.actor != 'dependabot[bot]')
         uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -529,9 +551,11 @@ jobs:
       - name: Pull newest dev backend image
         id: scout-baseline
         if: >-
-          github.event_name == 'pull_request' &&
+          github.event_name == 'schedule' ||
+          github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
-          github.actor != 'dependabot[bot]'
+          github.actor != 'dependabot[bot]')
         env:
           ACR_NAME: crbrilliantdev
         run: |
@@ -552,14 +576,15 @@ jobs:
 
       # Baselines are the newest dev images in ACR; they are only available on same-repo pull requests
       # (not Dependabot's, which gets no OIDC token or Azure/Docker secrets).
-      # Without one the gate fails on every fixable finding (pull requests) or only reports (pushes).
+      # Without one the gate fails on every fixable finding (pull requests) or only reports (pushes and nightly runs).
+      # Nightly runs pull the dev image only for Docker Scout, so Trivy still reports every finding rather than gating on new ones.
       - name: Trivy backend image scan
         uses: ./team-b-for-brilliant-backend/.github/actions/trivy-gate
         with:
           mode: image
           label: backend-image
           target: backend:latest
-          baseline: ${{ steps.scout-baseline.outputs.image }}
+          baseline: ${{ github.event_name == 'pull_request' && steps.scout-baseline.outputs.image || '' }}
 
       - name: Trivy database image scan
         uses: ./team-b-for-brilliant-backend/.github/actions/trivy-gate
@@ -567,16 +592,20 @@ jobs:
           mode: image
           label: database-image
           target: database:latest
-          baseline: ${{ steps.scout-baseline.outputs.database_image }}
+          baseline: ${{ github.event_name == 'pull_request' && steps.scout-baseline.outputs.database_image || '' }}
 
       # Scout intermittently returns HTTP 403 within about a second; a genuine finding fails every attempt,
       # so retry before failing the job.
       - name: Docker Scout
         id: docker-scout
         if: >-
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          steps.scout-baseline.outcome == 'success'
+          steps.scout-baseline.outcome == 'success' &&
+          (
+            github.event_name == 'schedule' ||
+            github.event_name == 'workflow_dispatch' ||
+            (github.event_name == 'pull_request' &&
+            github.event.pull_request.head.repo.full_name == github.repository)
+          )
         continue-on-error: true
         uses: docker/scout-action@v1
         with:
@@ -621,7 +650,7 @@ jobs:
 
       # The PR scan summary reads the overall Docker Scout verdict from this artifact.
       - name: Record Docker Scout outcome for PR summary
-        if: always() && github.event_name == 'pull_request'
+        if: always() && github.event_name != 'push'
         env:
           BASELINE: ${{ steps.scout-baseline.outcome }}
           FIRST: ${{ steps.docker-scout.outcome }}
@@ -639,7 +668,7 @@ jobs:
           echo "$outcome" > "$RUNNER_TEMP/scout/docker-scout.gate"
 
       - name: Upload Docker Scout outcome for PR summary
-        if: always() && github.event_name == 'pull_request'
+        if: always() && github.event_name != 'push'
         uses: actions/upload-artifact@v6
         with:
           name: scan-docker-scout
@@ -657,16 +686,25 @@ jobs:
     name: PR scan summary
     # Every scanner job that should appear in the combined PR comment must be listed here and in SCANNERS below.
     needs: [secret-scan, lint-test, e2e, trivy-fs, docker-compose, checkov, codeql, hadolint, zizmor]
+    name: PR scan summary / nightly health report
+    # Every scanner job (and the test harness) that should appear in the combined PR comment or nightly report must be listed here and in SCANNERS below.
+    needs: [secret-scan, lint-test, trivy-fs, build, docker-compose, e2e, hadolint, checkov, codeql, zizmor, zap]
     if: >-
       !cancelled() &&
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.fork != true &&
-      github.actor != 'dependabot[bot]'
+      (
+        github.event_name == 'schedule' ||
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.fork != true &&
+          github.actor != 'dependabot[bot]'
+        )
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Shared with the ZAP workflow, which updates its section of the same comment.
     concurrency:
-      group: pr-summary-${{ github.event.pull_request.number }}
+      group: pr-summary-${{ github.event.pull_request.number || github.run_id }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -703,6 +741,15 @@ jobs:
               {"id": "gitleaks", "name": "Gitleaks secret scan", "job": "secret-scan", "reportless": true,
                "failSeverity": "critical",
                "failAction": "remove the leaked secret from the flagged commits, rotate it, and rewrite the history (values are redacted in the job log)"},
+              {"id": "lint-test", "name": "Lint and unit tests", "job": "lint-test", "reportless": true,
+               "failSeverity": "high",
+               "failAction": "fix the lint errors or failing unit tests (see the Lint and Test job log)"},
+              {"id": "build", "name": "Build", "job": "build", "reportless": true,
+               "failSeverity": "high",
+               "failAction": "fix the build failure (see the Build job log)"},
+              {"id": "docker-compose", "name": "Docker Compose stack and health check", "job": "docker-compose", "reportless": true,
+               "failSeverity": "high",
+               "failAction": "fix the failing Docker Compose step, such as the stack not starting or the frontend health check failing (see the Docker Compose job log); scanner rows for this job only cover their own scans"},
               {"id": "test-harness", "name": "Test harness (end-to-end)", "job": "e2e", "reportless": true,
                "failSeverity": "high",
                "failAction": "fix the failing end-to-end tests or the behaviour they cover; the test harness run has the failed tests, traces and reports"},
@@ -743,9 +790,31 @@ jobs:
           else
             echo "::warning::Test and coverage summary generation failed; check the logs."
             jq -n '{kind: "test-summary", markdown: "## Test and coverage summary\n\nTest and coverage results are unavailable."}' > results/test-summary.json
+      # ZAP builds its own result file (see zap-baseline.yml); it only exists on nightly runs.
+      - name: Download ZAP result
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: zap-result
+          path: zap-result
+
+      - name: Add ZAP result to report
+        if: github.event_name != 'pull_request'
+        env:
+          ZAP_JOB_RESULT: ${{ needs.zap.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [[ -f zap-result/zap.json ]]; then
+            # Listed after the CI scanners.
+            jq '. + {order: 100}' zap-result/zap.json > results/zap.json
+          elif [[ "$ZAP_JOB_RESULT" != "skipped" ]]; then
+            jq -n --arg url "$RUN_URL" \
+              '{id: "zap", name: "ZAP baseline scan", url: $url, findingsKnown: false, findings: [], status: "error", order: 100}' > results/zap.json
           fi
 
       - name: Post or update PR comment
+        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -753,6 +822,26 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           SECURITY_TAB_URL: ${{ github.server_url }}/${{ github.repository }}/security/code-scanning?query=pr%3A${{ github.event.pull_request.number }}
         run: bash .github/scripts/pr-summary.sh publish results ci
+
+      # Nightly runs have no pull request to comment on, so the same report goes to the run summary and an artifact.
+      - name: Render nightly health report
+        if: github.event_name != 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.sha }}
+          SECURITY_TAB_URL: ${{ github.server_url }}/${{ github.repository }}/security/code-scanning
+          SUMMARY_TITLE: System health report
+          SUMMARY_FOOTER: Nightly health check (00:00 UTC)
+          SUMMARY_NO_STATE: "1"
+        run: bash .github/scripts/pr-summary.sh render - results ci summary.md
+
+      - name: Upload nightly health report
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v6
+        with:
+          name: system-health-report
+          path: summary.md
+          retention-days: 30
+          if-no-files-found: error
 
       - name: Add summary to job summary
         run: |

@@ -4,6 +4,7 @@
 # Usage:
 #   pr-summary.sh collect <scan-dir> <results-dir>     Turn scan-* artifacts into result files (needs SCANNERS and NEEDS).
 #   pr-summary.sh render  <existing-body|-> <results-dir> <source> <out.md>
+#                         (optional env: SUMMARY_TITLE, SUMMARY_FOOTER, SUMMARY_NO_STATE=1 to omit the state comment)
 #   pr-summary.sh publish <results-dir> <source>       Render, then create or update the PR comment.
 #
 # A result file is JSON: {id, name, status, findingsKnown, findings: [...], url?, actions?: [...], failSeverity?, failAction?}
@@ -257,7 +258,7 @@ RENDER_FILTER='
   | (["critical", "high", "medium", "low"] | map(. as $s | [$results[] | sevcount(.; $s)] | add // 0)) as $tot
   | [
       $marker,
-      "## PR scan summary",
+      "## \($title)",
       "",
       (if $pending then "⏳ **The CI pipeline is still running for this commit.** Only the results below have arrived; this comment updates when it finishes."
        elif $broken > 0 then "❌ **\($broken) scan\(if $broken == 1 then "" else "s" end) failed or did not report.** \($found) finding\(if $found == 1 then "" else "s" end) in total."
@@ -285,7 +286,7 @@ RENDER_FILTER='
       (if $testSummary then $testSummary, "" else empty end),
       "<sub>" + ([ (if $head != "" then "Commit `\($head[0:7])`" else empty end),
                   (if $sectab != "" then "[Security tab](\($sectab))" else empty end),
-                  "Updated by CI; a new push refreshes this comment" ] | join(" · ")) + "</sub>"
+                  $footer ] | join(" · ")) + "</sub>"
     ] | map(select(. != null)) | join("\n")
 '
 
@@ -332,9 +333,14 @@ render() {
     stored="$(jq -c --argjson n "$topn" 'map(.findings |= (.[:$n]))' <<< "$merged")"
     {
       jq -r --arg marker "$MARKER" --arg head "${HEAD_SHA:-}" --arg sectab "${SECURITY_TAB_URL:-}" \
+        --arg title "${SUMMARY_TITLE:-PR scan summary}" \
+        --arg footer "${SUMMARY_FOOTER:-Updated by CI; a new push refreshes this comment}" \
         --argjson topn "$topn" --argjson maxacts 12 "$RENDER_FILTER" <<< "$stored"
       echo
-      echo "${STATE_PREFIX}$(gzip -9nc <<< "$stored" | base64 | tr -d '\n') -->"
+      # The state comment lets later runs merge into a PR comment; a standalone report doesn't need it.
+      if [[ -z "${SUMMARY_NO_STATE:-}" ]]; then
+        echo "${STATE_PREFIX}$(gzip -9nc <<< "$stored" | base64 | tr -d '\n') -->"
+      fi
     } > "$out"
     if [[ "$(wc -c < "$out")" -le "$MAX_COMMENT_BYTES" ]]; then
       break

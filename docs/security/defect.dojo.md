@@ -151,8 +151,68 @@ Review note on the finding:
 | Gitleaks was only installed in CI, not locally | Installed it with `brew install gitleaks` |
 | Saving a finding as both **Verified** and **False Positive** failed ("False positive findings cannot be verified") | In DefectDojo, Verified means "confirmed real", so left it unticked; the review is recorded by the note and "Last Reviewed" |
 
+## Triage of findings
+
+### Goal
+Review every finding in DefectDojo and give it a status, so the team knows which
+issues are real and need fixing.
+
+### Re-scan before triage
+All three scans were re-run on the latest `main` (commit `33974bf`) to check for new findings:
+
+```bash
+trivy fs --scanners vuln --include-dev-deps --format json -o /tmp/trivy.json .
+npm audit --json > /tmp/npm-audit.json
+gitleaks git --redact --report-format json --report-path /tmp/gitleaks.json --exit-code 0 .
+```
+
+| Scan | Result |
+|---|---|
+| Trivy | 0 vulnerabilities |
+| npm audit | 0 vulnerabilities |
+| Gitleaks | 14 leaks, all the same test JWT at `tests/authLifecycle.test.ts:48` (already triaged in KAN-153) |
+
+No new findings, so no re-import was needed.
+
+### Status definitions
+| Status | When to use | How to set it in DefectDojo |
+|---|---|---|
+| **Active** (+ Verified) | Real issue that needs fixing | Edit Finding → tick **Active** and **Verified** |
+| **False Positive** | Not a real issue (test data, example or placeholder value) | Edit Finding → untick **Active**, tick **False Positive**, add a note with the reason |
+| **Risk Accepted** | Real, but the team accepts the risk for now | ≡ menu → **Add Risk Acceptance** with a reason and expiry date |
+| **Mitigated** | Real, and already fixed | ≡ menu → **Close Finding** |
+
+> In DefectDojo, **Verified** means "confirmed as a real issue", so a finding cannot be both
+> Verified and False Positive.
+
+### Triage results
+| Tool | Severity | Finding | Location | Status | Reason |
+|---|---|---|---|---|---|
+| Gitleaks | High | Hard-coded JSON Web Token | `tests/authLifecycle.test.ts:48` | False Positive | Intentionally unsigned test JWT (`alg: none`, `sub: customer-1`, no signature) used to check that `/auth/session` rejects unsigned tokens with 401. Contains no secret and cannot be used to authenticate. |
+
+Trivy and npm audit had no findings to triage.
+
+### Before and after
+| | Critical | High | Medium | Low | Info | Total active |
+|---|---|---|---|---|---|---|
+| **Before triage** | 0 | 1 | 0 | 0 | 0 | 1 |
+| **After triage** | 0 | 0 | 0 | 0 | 0 | 0 |
+
+**Summary: 1 High → 0 High** (1 False Positive, 0 real issues).
+
+### Jira bug tickets
+None raised. There were no real Critical or High findings.
+For future real Critical or High findings, raise a Jira **Bug** titled `[Security] <finding title>`
+with the severity, the file or package, and a link to the DefectDojo finding (never the secret value).
+
+### Evidence
+Engagement Tests box showing **0 Active Findings** across all severities, with the Gitleaks test
+at 1 total, 0 active and 1 mitigated:
+
+![DefectDojo triage result](images/defectdojo-triage.png)
+
 ## Related Jira tickets
 - KAN-151 – Set up DefectDojo locally using Docker
 - KAN-152 – Import dependency scan results (Trivy and npm audit) into DefectDojo
 - KAN-153 – Import secret scan results (Gitleaks) into DefectDojo
-
+- KAN-154 – Triage security findings in DefectDojo
