@@ -683,12 +683,9 @@ jobs:
         run: docker compose down --volumes --remove-orphans
 
   pr-summary:
-    name: PR scan summary
-    # Every scanner job that should appear in the combined PR comment must be listed here and in SCANNERS below.
-    needs: [secret-scan, lint-test, e2e, trivy-fs, docker-compose, checkov, codeql, hadolint, zizmor]
     name: PR scan summary / nightly health report
     # Every scanner job (and the test harness) that should appear in the combined PR comment or nightly report must be listed here and in SCANNERS below.
-    needs: [secret-scan, lint-test, trivy-fs, build, docker-compose, e2e, hadolint, checkov, codeql, zizmor, zap]
+    needs: [secret-scan, lint-test, e2e, trivy-fs, docker-compose, checkov, codeql, hadolint, zizmor, build, zap]
     if: >-
       !cancelled() &&
       (
