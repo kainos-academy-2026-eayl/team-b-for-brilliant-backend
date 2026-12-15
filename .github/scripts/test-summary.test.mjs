@@ -140,6 +140,7 @@ test('PR comment keeps test results when scan sources update', (context) => {
   const first = join(dir, 'first.md');
   const second = join(dir, 'second.md');
   const third = join(dir, 'third.md');
+  const fourth = join(dir, 'fourth.md');
   function render(existing, results, source, output) {
     const result = spawnSync('bash', [prSummary, 'render', existing, results, source, output], {
       encoding: 'utf8',
@@ -147,8 +148,11 @@ test('PR comment keeps test results when scan sources update', (context) => {
     assert.equal(result.status, 0, result.stderr);
     return readFileSync(output, 'utf8');
   }
-  render('-', ciResults, 'ci', first);
-  const withZap = render(first, zap, 'zap', second);
+  const pending = render('-', zap, 'zap', first);
+  assert.match(pending, /CI pipeline is still running/);
+  const withCi = render(first, ciResults, 'ci', second);
+  assert.doesNotMatch(withCi, /CI pipeline is still running/);
+  const withZap = render(second, zap, 'zap', third);
   assert.match(withZap, /CI scanner/);
   assert.match(withZap, /ZAP scanner/);
   assert.match(withZap, /\| Playwright \| 4 \| 1 \| 2 \|/);
@@ -161,8 +165,12 @@ test('PR comment keeps test results when scan sources update', (context) => {
       markdown: 'Test and coverage results are unavailable.',
     }),
   );
-  const updated = render(second, ciResults, 'ci', third);
+  const updated = render(third, ciResults, 'ci', fourth);
   assert.match(updated, /Test and coverage results are unavailable/);
   assert.doesNotMatch(updated, /\| Playwright \| 4 \| 1 \| 2 \|/);
   assert.match(updated, /ZAP scanner/);
+
+  rmSync(join(ciResults, 'scanner.json'));
+  const testsOnly = render('-', ciResults, 'ci', first);
+  assert.match(testsOnly, /CI pipeline is still running/);
 });

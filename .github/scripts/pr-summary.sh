@@ -246,6 +246,7 @@ RENDER_FILTER='
 
   ([.[] | select(.kind == "test-summary")][0].markdown // null) as $testSummary
   | map(select(.kind != "test-summary")) as $results
+  | ($results | map(select(.source == "ci")) | length == 0) as $pending
   | ($results | map(select(.status == "fail" or .status == "error")) | length) as $broken
   | ($results | map(.counts // {} | [.[]] | add // 0) | add // 0) as $found
   | ($results | map(select(.status == "pass")) | length) as $passed
