@@ -244,6 +244,7 @@ RENDER_FILTER='
       end;
 
   . as $results
+  | ($results | map(select(.source == "ci")) | length == 0) as $pending
   | ($results | map(select(.status == "fail" or .status == "error")) | length) as $broken
   | ($results | map(.counts // {} | [.[]] | add // 0) | add // 0) as $found
   | ($results | map(select(.status == "pass")) | length) as $passed
@@ -256,7 +257,7 @@ RENDER_FILTER='
       $marker,
       "## PR scan summary",
       "",
-      (if ($results | length) == 0 then "No scan results yet."
+      (if $pending then "⏳ **The CI pipeline is still running for this commit.** Only the results below have arrived; this comment updates when it finishes."
        elif $broken > 0 then "❌ **\($broken) check\(if $broken == 1 then "" else "s" end) failed or did not report.** \($found) finding\(if $found == 1 then "" else "s" end) in total."
        elif $found > 0 then "⚠️ **\($found) finding\(if $found == 1 then "" else "s" end) reported**, no check failed."
        else "✅ **All checks passed** with no findings." end),
@@ -273,7 +274,8 @@ RENDER_FILTER='
       (if ($fixsections | length) > 0 then ("### Suggested fixes", "", ($fixsections[]), "") else empty end),
       "### Next steps, most critical first",
       "",
-      (if ($acts | length) == 0 then "- ✅ Nothing to do."
+      (if ($acts | length) == 0 and $pending then "- ⏳ Waiting for the CI pipeline to finish."
+       elif ($acts | length) == 0 then "- ✅ Nothing to do."
        else (($acts[:$maxacts][] | "- \(.severity | icon) **\(.severity | (.[0:1] | ascii_upcase) + .[1:])**: \(.text)"),
              (if ($acts | length) > $maxacts then "- _…and \(($acts | length) - $maxacts) lower-priority items in the details above_" else empty end))
        end),
@@ -311,14 +313,14 @@ render() {
 
   new_files=("$results_dir"/*.json)
   if [[ ${#new_files[@]} -gt 0 ]]; then
-    merged="$(jq -s --arg source "$source" '
-      .[0] as $prev | (.[1:] | map(. + {source: $source})) as $new
-      | ($prev | map(select(.source != $source))) + $new
+    merged="$(jq -s --arg source "$source" --arg head "${HEAD_SHA:-}" '
+      .[0] as $prev | (.[1:] | map(. + {source: $source, sha: $head})) as $new
+      | ($prev | map(select(.source != $source and ($head == "" or .source == "zap" or .sha == $head)))) + $new
       | map(.counts //= (. as $r | ["critical", "high", "medium", "low"]
           | map(. as $s | {key: $s, value: ([$r.findings[]? | select(.severity == $s)] | length)}) | from_entries))
       | sort_by([.source, (.order // 0)])' <(echo "$prev") "${new_files[@]}")"
   else
-    merged="$(jq -c --arg source "$source" 'map(select(.source != $source)) | sort_by([.source, (.order // 0)])' <<< "$prev")"
+    merged="$(jq -c --arg source "$source" --arg head "${HEAD_SHA:-}" 'map(select(.source != $source and ($head == "" or .source == "zap" or .sha == $head))) | sort_by([.source, (.order // 0)])' <<< "$prev")"
   fi
 
   # Lists every finding when the comment fits; otherwise lists fewer per scanner until it does.
