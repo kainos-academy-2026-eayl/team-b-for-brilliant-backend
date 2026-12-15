@@ -8,7 +8,8 @@
 #
 # A result file is JSON: {id, name, status, findingsKnown, findings: [...], url?, actions?: [...], failSeverity?, failAction?}
 #   status:   pass | warn | fail | error | skipped
-#   finding:  {severity: critical|high|medium|low|info, title, location?, package?, fix?}
+#   finding:  {severity: critical|high|medium|low|info, title, location?, package?, fix?, guide?, uri?}
+#             (`guide` is how to fix it, `uri` links to documentation)
 #   action:   {severity, text} (extra next steps; steps for findings and failures are derived automatically)
 # Results are tagged with a source (for example `ci` or `zap`). Publishing replaces only the results from
 # that source, so scanners in different workflows can share one comment.
@@ -21,19 +22,27 @@ MARKER="<!-- pr-summary -->"
 STATE_PREFIX="<!-- pr-summary-state:"
 # Comments from the earlier per-scanner summaries, removed once the combined comment is posted.
 LEGACY_MARKERS=("<!-- security-summary -->" "<!-- security-summary-frontend -->" "<!-- zap-baseline-summary -->")
-MAX_STORED_FINDINGS=100
+# Findings kept per scanner so every one can be listed; the comment is trimmed to fit GitHub's size limit.
+MAX_STORED_FINDINGS=2000
+# GitHub rejects comments over 65536 characters; stay under that, counting bytes to be safe.
+MAX_COMMENT_BYTES=60000
 
 # SARIF severities come from the rule's CVSS-based security-severity when present (Trivy, CodeQL security
 # queries); otherwise from the result level (error -> medium, anything else -> low).
 # CodeQL nests its rules under tool.extensions.
 SARIF_FILTER='
   def rank: {"critical":4,"high":3,"medium":2,"low":1,"info":0}[.] // 0;
+  def recommendation: capture("## Recommendation\\s*(?<v>[\\s\\S]*?)(\\n## |\\z)").v | split("\n\n")[0];
   [ .[] | .runs[]? as $run
     | ([$run.tool | (.driver.rules[]?, .extensions[]?.rules[]?)
-        | {key: .id, value: ((.properties["security-severity"] // "0") | tonumber)}] | from_entries) as $sev
+        | {key: .id,
+           value: {score: ((.properties["security-severity"] // "0") | tonumber),
+                   guide: (((.help.markdown // "") | recommendation) // .shortDescription.text // .fullDescription.text // null),
+                   uri: (.helpUri // null)}}] | from_entries) as $rules
     | $run.results[]?
     | . as $r
-    | ($sev[$r.ruleId] // 0) as $score
+    | ($rules[$r.ruleId] // {}) as $rule
+    | ($rule.score // 0) as $score
     | ($r.message.text // "") as $msg
     | ($r.locations[0].physicalLocation // {}) as $loc
     | (($msg | capture("Package: (?<v>[^\\n]+)").v) // null) as $pkg
@@ -46,6 +55,8 @@ SARIF_FILTER='
         package: $pkg,
         version: $ver,
         fix: $fix,
+        guide: (if $pkg then null else $rule.guide end),
+        uri: $rule.uri,
         title: (if $pkg then "\($r.ruleId) in \($pkg) \($ver // "")" else "\($r.ruleId): \($msg | split("\n")[0])" end),
         location: (($loc.artifactLocation.uri // null) as $uri
                    | if $uri == null then null
@@ -63,13 +74,16 @@ collect() {
   mkdir -p "$out_dir"
   shopt -s nullglob
 
-  local count i scanner id job job_result dir sarif_files gate_files gate findings status
+  local count i scanner id job job_result job_output job_url dir sarif_files gate_files gate findings status
   count="$(jq 'length' <<< "$SCANNERS")"
   for ((i = 0; i < count; i++)); do
     scanner="$(jq -c ".[$i]" <<< "$SCANNERS")"
     id="$(jq -r '.id' <<< "$scanner")"
     job="$(jq -r '.job' <<< "$scanner")"
     job_result="$(jq -r --arg job "$job" '.[$job].result // "skipped"' <<< "$NEEDS")"
+    # Jobs that call a reusable workflow (the test harness) report pass|fail and a run link as outputs.
+    job_output="$(jq -r --arg job "$job" '.[$job].outputs.result // ""' <<< "$NEEDS")"
+    job_url="$(jq -r --arg job "$job" '.[$job].outputs.run_url // ""' <<< "$NEEDS")"
     dir="$scan_dir/scan-$id"
 
     sarif_files=()
@@ -81,6 +95,10 @@ collect() {
     gate=""
     if [[ ${#gate_files[@]} -gt 0 ]]; then
       gate="$(tr -d '[:space:]' < "${gate_files[0]}")"
+    elif [[ "$job_output" == "pass" ]]; then
+      gate="success"
+    elif [[ "$job_output" == "fail" ]]; then
+      gate="failure"
     fi
 
     findings='[]'
@@ -114,14 +132,15 @@ collect() {
     fi
 
     jq -n --argjson scanner "$scanner" --argjson findings "$findings" --arg status "$status" \
-      --argjson max "$MAX_STORED_FINDINGS" --arg run_url "${RUN_URL:-}" '
+      --argjson max "$MAX_STORED_FINDINGS" --arg run_url "${RUN_URL:-}" --arg job_url "$job_url" --argjson order "$i" '
       def count($s): [$findings[] | select(.severity == $s)] | length;
       $scanner + {
         status: $status,
         findingsKnown: (($scanner.reportless // false) | not),
         counts: {critical: count("critical"), high: count("high"), medium: count("medium"), low: count("low")},
         findings: $findings[:$max],
-        url: (if $scanner.url then $scanner.url elif $run_url != "" then $run_url else null end)
+        order: $order,
+        url: (if $scanner.url then $scanner.url elif $job_url != "" then $job_url elif $run_url != "" then $run_url else null end)
       }
       | del(.reportless, .job)' > "$out_dir/$id.json"
   done
@@ -131,7 +150,8 @@ RENDER_FILTER='
   def rank: {"critical":4,"high":3,"medium":2,"low":1,"info":0}[.] // 0;
   def icon: {"critical":"🔴","high":"🟠","medium":"🟡","low":"🔵","info":"⚪"}[.] // "⚪";
   def statuslabel: {"pass":"✅ Passed","warn":"⚠️ Findings","fail":"❌ Failed","error":"❗ Error","skipped":"⏭️ Not run"}[.] // .;
-  def clean: tostring | gsub("[\r\n]+"; " ") | gsub("\\|"; "/") | gsub("`"; "\u0027") | gsub("<"; "&lt;") | gsub("@"; "@\u200b") | .[0:140];
+  def cleanl($n): tostring | gsub("[\r\n]+"; " ") | gsub("\\|"; "/") | gsub("`"; "\u0027") | gsub("<"; "&lt;") | gsub("@"; "@\u200b") | .[0:$n];
+  def clean: cleanl(200);
   def sevcount($r; $s): $r.counts[$s] // 0;
   def firstnn: map(select(. != null)) | first // null;
 
@@ -181,29 +201,76 @@ RENDER_FILTER='
         ( ["<details><summary><b>\($r.name | clean)</b>: \($total) finding\(if $total == 1 then "" else "s" end)</summary>", ""]
         + [ ($f | sort_by(-(.severity | rank)))[:$topn][]
             | "- \(.severity | icon) \(.title | clean)" + (if .location then " (`\(.location | clean)`)" else "" end) ]
-        + (if $total > $topn then ["- _…and \($total - $topn) more" + (if $r.url then " ([see the full report](\($r.url)))" else "" end) + "_"] else [] end)
+        + (if $total > $topn then ["- _…and \($total - $topn) more, too many to list here" + (if $r.url then " ([full report](\($r.url)))" else "" end) + "_"] else [] end)
+        + ["", "</details>", ""] ) | join("\n")
+      end;
+
+  # One suggested fix per package or rule, so a scanner reporting the same problem many times stays readable.
+  def fixes($r):
+    ($r.findings // []) as $f
+    | [ $f | group_by(.package // .rule)[]
+        | . as $g | $g[0] as $x
+        | ([$g[].severity | rank] | max) as $top
+        | ([$g[].location | select(. != null)] | unique) as $locs
+        | {rank: $top,
+           severity: ({"4":"critical","3":"high","2":"medium","1":"low","0":"info"}[$top | tostring]),
+           text: (if $x.package and ($x.guide == null) then
+                    (($g | map(.fix) | firstnn) as $fix
+                     | "Upgrade `\($x.package | clean)` to `\(($fix // "") | clean)` (\($g | map(.rule) | unique | join(", ") | cleanl(120)))"
+                       | if $fix then . else "No fixed version of `\($x.package | clean)` yet (\($g | map(.rule) | unique | join(", ") | cleanl(120))): watch the advisory, pin to a patched base image when one is released, or replace the package" end)
+                  else
+                    "`\(($x.package // $x.rule) | clean)`: " + (($x.guide // $x.title) | cleanl(220) | sub("[. ]+$"; ""))
+                    + (if ($locs | length) > 0 then
+                         " — in " + ($locs[:3] | map("`\(. | clean)`") | join(", ")) + (if ($locs | length) > 3 then " and \(($locs | length) - 3) more" else "" end)
+                       else "" end)
+                    + (if $x.package then " (\($g | map(.rule) | unique | join(", ") | cleanl(120)))" else "" end)
+                    + (if $x.uri then " ([docs](\($x.uri | clean)))" else "" end)
+                  end)} ]
+    + ( if $r.status == "fail" and ($f | length) == 0 then
+          [{rank: ($r.failSeverity // "high" | rank), severity: ($r.failSeverity // "high"),
+            text: (($r.failAction // "fix the failure reported by this check") + (if $r.url then " ([details](\($r.url)))" else "" end))}]
+        elif $r.status == "error" then
+          [{rank: 2, severity: "medium", text: ("no result was produced, re-run the check and review its logs" + (if $r.url then " ([details](\($r.url)))" else "" end))}]
+        else [] end )
+    | sort_by(-.rank);
+
+  def fixsection($r):
+    fixes($r) as $x
+    | if ($x | length) == 0 then empty else
+        ( ["<details><summary><b>\($r.name | clean)</b>: \($x | length) suggested fix\(if ($x | length) == 1 then "" else "es" end)</summary>", ""]
+        + [ $x[:$topn][] | "- \(.severity | icon) \(.text)" ]
+        + (if ($x | length) > $topn then ["- _…and \(($x | length) - $topn) more_"] else [] end)
         + ["", "</details>", ""] ) | join("\n")
       end;
 
   . as $results
   | ($results | map(select(.status == "fail" or .status == "error")) | length) as $broken
   | ($results | map(.counts // {} | [.[]] | add // 0) | add // 0) as $found
+  | ($results | map(select(.status == "pass")) | length) as $passed
+  | ($results | map(select(.status == "warn")) | length) as $warned
+  | ($results | map(select(.status == "skipped")) | length) as $skipped
   | ([$results[] | actions(.)[]] | sort_by(-(.severity | rank))) as $acts
+  | ([$results[] | fixsection(.)] | map(select(. != null and . != ""))) as $fixsections
   | (["critical", "high", "medium", "low"] | map(. as $s | [$results[] | sevcount(.; $s)] | add // 0)) as $tot
   | [
       $marker,
       "## PR scan summary",
       "",
       (if ($results | length) == 0 then "No scan results yet."
-       elif $broken > 0 then "❌ **\($broken) scan\(if $broken == 1 then "" else "s" end) failed or did not report.** \($found) finding\(if $found == 1 then "" else "s" end) in total."
-       elif $found > 0 then "⚠️ **\($found) finding\(if $found == 1 then "" else "s" end) reported**, no scan failed."
-       else "✅ **All scans passed** with no findings." end),
+       elif $broken > 0 then "❌ **\($broken) check\(if $broken == 1 then "" else "s" end) failed or did not report.** \($found) finding\(if $found == 1 then "" else "s" end) in total."
+       elif $found > 0 then "⚠️ **\($found) finding\(if $found == 1 then "" else "s" end) reported**, no check failed."
+       else "✅ **All checks passed** with no findings." end),
       "",
-      "| Scanner | Result | 🔴 Critical | 🟠 High | 🟡 Medium | 🔵 Low |",
+      (if ($results | length) > 0 then
+         "\($results | length) checks: ✅ \($passed) passed · ⚠️ \($warned) with findings · ❌ \($broken) failed · ⏭️ \($skipped) not run"
+       else null end),
+      "",
+      "| Check | Result | 🔴 Critical | 🟠 High | 🟡 Medium | 🔵 Low |",
       "| --- | --- | --- | --- | --- | --- |",
       ($results[] | row(.)),
       "",
       ($results[] | details(.)),
+      (if ($fixsections | length) > 0 then ("### Suggested fixes", "", ($fixsections[]), "") else empty end),
       "### Next steps, most critical first",
       "",
       (if ($acts | length) == 0 then "- ✅ Nothing to do."
@@ -217,6 +284,19 @@ RENDER_FILTER='
     ] | map(select(. != null)) | join("\n")
 '
 
+# Decodes the state comment: base64 of gzipped JSON (older comments hold plain base64 JSON).
+decode_state() {
+  local encoded="$1" raw
+  raw="$(mktemp)"
+  base64 --decode <<< "$encoded" > "$raw" 2> /dev/null || true
+  if gzip -t "$raw" 2> /dev/null; then
+    gzip -dc "$raw" | jq -c 'if type == "array" then . else [] end' 2> /dev/null || echo '[]'
+  else
+    jq -c 'if type == "array" then . else [] end' "$raw" 2> /dev/null || echo '[]'
+  fi
+  rm -f "$raw"
+}
+
 render() {
   local existing="$1" results_dir="$2" source="$3" out="$4"
   shopt -s nullglob
@@ -224,7 +304,7 @@ render() {
   if [[ "$existing" != "-" && -s "$existing" ]]; then
     encoded="$(grep -o "${STATE_PREFIX}[A-Za-z0-9+/=]*" "$existing" | head -n 1 | sed "s/^${STATE_PREFIX}//" || true)"
     if [[ -n "$encoded" ]]; then
-      prev="$(base64 --decode <<< "$encoded" 2> /dev/null | jq -c 'if type == "array" then . else [] end' 2> /dev/null || echo '[]')"
+      prev="$(decode_state "$encoded")"
       [[ -n "$prev" ]] || prev='[]'
     fi
   fi
@@ -236,17 +316,25 @@ render() {
       | ($prev | map(select(.source != $source))) + $new
       | map(.counts //= (. as $r | ["critical", "high", "medium", "low"]
           | map(. as $s | {key: $s, value: ([$r.findings[]? | select(.severity == $s)] | length)}) | from_entries))
-      | sort_by(.source)' <(echo "$prev") "${new_files[@]}")"
+      | sort_by([.source, (.order // 0)])' <(echo "$prev") "${new_files[@]}")"
   else
-    merged="$(jq -c --arg source "$source" 'map(select(.source != $source)) | sort_by(.source)' <<< "$prev")"
+    merged="$(jq -c --arg source "$source" 'map(select(.source != $source)) | sort_by([.source, (.order // 0)])' <<< "$prev")"
   fi
 
-  {
-    jq -r --arg marker "$MARKER" --arg head "${HEAD_SHA:-}" --arg sectab "${SECURITY_TAB_URL:-}" \
-      --argjson topn 10 --argjson maxacts 12 "$RENDER_FILTER" <<< "$merged"
-    echo
-    echo "${STATE_PREFIX}$(jq -c . <<< "$merged" | base64 | tr -d '\n') -->"
-  } > "$out"
+  # Lists every finding when the comment fits; otherwise lists fewer per scanner until it does.
+  local topn stored
+  for topn in 100000 1000 500 250 100 40 15 5; do
+    stored="$(jq -c --argjson n "$topn" 'map(.findings |= (.[:$n]))' <<< "$merged")"
+    {
+      jq -r --arg marker "$MARKER" --arg head "${HEAD_SHA:-}" --arg sectab "${SECURITY_TAB_URL:-}" \
+        --argjson topn "$topn" --argjson maxacts 12 "$RENDER_FILTER" <<< "$stored"
+      echo
+      echo "${STATE_PREFIX}$(gzip -9nc <<< "$stored" | base64 | tr -d '\n') -->"
+    } > "$out"
+    if [[ "$(wc -c < "$out")" -le "$MAX_COMMENT_BYTES" ]]; then
+      break
+    fi
+  done
 }
 
 publish() {

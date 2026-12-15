@@ -75,22 +75,59 @@ jobs:
           cache: npm
 
       - name: Install dependencies
+        id: install
         run: npm ci
 
       - name: Generate Prisma client
+        id: prisma
         run: npm run prisma:generate
 
       - name: Lint Fix
+        id: lint-fix
         run: npm run lint:fix
 
       - name: Lint
+        id: lint
         run: npm run lint
 
       - name: Test
+        id: test
         run: npm run test
 
       - name: Display message
         run: echo "::notice::Hello from the Workflow!"
+
+      # The PR scan summary reads the lint and test outcomes from these artifacts.
+      - name: Record lint and test outcomes for PR summary
+        if: always() && github.event_name == 'pull_request'
+        env:
+          SETUP: ${{ steps.install.outcome == 'success' && steps.prisma.outcome == 'success' && 'ok' || 'failed' }}
+          LINT_FIX: ${{ steps.lint-fix.outcome }}
+          LINT: ${{ steps.lint.outcome }}
+          TEST: ${{ steps.test.outcome }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/lint" "$RUNNER_TEMP/unit-tests"
+          # Without a working install nothing could be checked, which is a failure rather than a skipped check.
+          if [[ "$SETUP" != ok ]]; then LINT=failure; TEST=failure; fi
+          if [[ "$LINT_FIX" == failure ]]; then LINT=failure; fi
+          echo "$LINT" > "$RUNNER_TEMP/lint/lint.gate"
+          echo "$TEST" > "$RUNNER_TEMP/unit-tests/unit-tests.gate"
+
+      - name: Upload lint outcome for PR summary
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v6
+        with:
+          name: scan-lint
+          path: ${{ runner.temp }}/lint/lint.gate
+          retention-days: 1
+
+      - name: Upload test outcome for PR summary
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v6
+        with:
+          name: scan-unit-tests
+          path: ${{ runner.temp }}/unit-tests/unit-tests.gate
+          retention-days: 1
 
   trivy-fs:
     name: Trivy project scan
@@ -150,15 +187,17 @@ jobs:
 
       # Runs before the gate so findings reach the Security tab and the PR summary even when the gate fails.
       # Hadolint SARIF has no rule severities, so they are added here (error: high, warning: medium, otherwise low)
-      # for the PR summary to rank the findings.
+      # for the PR summary to rank the findings. The message and a docs link are kept for its suggested fixes.
       - name: Report Dockerfile findings
         run: |
           mkdir -p "$RUNNER_TEMP/hadolint-report"
           git ls-files -z '*Dockerfile*' \
             | xargs -0 -r "$RUNNER_TEMP/hadolint" --no-fail --format sarif \
-            | jq '.runs[] |= (. as $run | .tool.driver.rules = ([$run.results[] | {id: .ruleId, level}]
+            | jq '.runs[] |= (. as $run | .tool.driver.rules = ([$run.results[] | {id: .ruleId, level, message: .message.text}]
                 | unique_by(.id)
-                | map({id, shortDescription: {text: .id},
+                | map({id, shortDescription: {text: (.message // .id)},
+                       helpUri: (if (.id | startswith("SC")) then "https://www.shellcheck.net/wiki/\(.id)"
+                                 else "https://github.com/hadolint/hadolint/wiki/\(.id)" end),
                        properties: {"security-severity": ({"error": "8.0", "warning": "5.0"}[.level] // "2.0")}})))' \
             > "$RUNNER_TEMP/hadolint-report/hadolint.sarif"
 
@@ -426,6 +465,7 @@ jobs:
           path: team-b-for-brilliant-backend/dist
 
       - name: Build and start services
+        id: compose-up
         run: docker compose up --build --wait --wait-timeout 120
 
       - name: Authenticate to Docker
@@ -591,8 +631,35 @@ jobs:
           path: ${{ runner.temp }}/scout/docker-scout.gate
           retention-days: 1
 
+      # Runs even when a scan above failed, so the health of the started services is always reported.
       - name: Check frontend health
+        id: health
+        if: always() && steps.compose-up.outcome == 'success'
         run: curl --fail --retry 10 --retry-connrefused --retry-delay 2 http://localhost:8000/health
+
+      - name: Record start and health outcome for PR summary
+        if: always() && github.event_name == 'pull_request'
+        env:
+          STARTED: ${{ steps.compose-up.outcome }}
+          HEALTH: ${{ steps.health.outcome }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/compose"
+          if [[ "$STARTED" == success && "$HEALTH" == success ]]; then
+            outcome=success
+          elif [[ "$STARTED" == failure || "$HEALTH" == failure ]]; then
+            outcome=failure
+          else
+            outcome=skipped
+          fi
+          echo "$outcome" > "$RUNNER_TEMP/compose/compose.gate"
+
+      - name: Upload start and health outcome for PR summary
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v6
+        with:
+          name: scan-compose
+          path: ${{ runner.temp }}/compose/compose.gate
+          retention-days: 1
 
       - name: Stop services
         if: always()
@@ -600,8 +667,21 @@ jobs:
 
   pr-summary:
     name: PR scan summary
-    # Every scanner job that should appear in the combined PR comment must be listed here and in SCANNERS below.
-    needs: [secret-scan, trivy-fs, docker-compose, hadolint, checkov, codeql, zizmor]
+    # Every scan or check job that should appear in the combined PR comment must be listed here and in SCANNERS below.
+    needs:
+      - secret-scan
+      - lint-test
+      - e2e
+      - build
+      - trivy-fs
+      - docker-compose
+      - hadolint
+      - checkov
+      - codeql
+      - zizmor
+      - on-merge
+      - terraform-plan
+      - terraform-plan-prod
     if: >-
       !cancelled() &&
       github.event_name == 'pull_request' &&
@@ -630,8 +710,10 @@ jobs:
           pattern: scan-*
           path: scans
 
-      # To add a scanner: upload a `scan-<id>` artifact from its job, add the job to `needs`, and add an entry here.
-      # `reportless` scanners have no report (pass or fail only); `failSeverity` and `failAction` shape the next step.
+      # To add a scan or check: upload a `scan-<id>` artifact from its job (or rely on the job result), add the job to `needs`,
+      # and add an entry here. Entries are listed in the order they appear in the comment.
+      # `reportless` scanners have no report (pass or fail only); `failSeverity` and `failAction` shape the suggested fix.
+      # Dependency review and ZAP run in their own workflows and add their results to the same comment.
       - name: Collect scan results
         env:
           NEEDS: ${{ toJSON(needs) }}
@@ -641,6 +723,21 @@ jobs:
               {"id": "gitleaks", "name": "Gitleaks secret scan", "job": "secret-scan", "reportless": true,
                "failSeverity": "critical",
                "failAction": "remove the leaked secret from the flagged commits, rotate it, and rewrite the history (values are redacted in the job log)"},
+              {"id": "lint", "name": "Lint (Biome)", "job": "lint-test", "reportless": true,
+               "failSeverity": "high",
+               "failAction": "fix the lint errors and warnings Biome reported: run `npm run lint:fix` locally, then fix what it cannot fix automatically (see the Lint step log)"},
+              {"id": "unit-tests", "name": "Unit tests", "job": "lint-test", "reportless": true,
+               "failSeverity": "high",
+               "failAction": "fix the failing unit tests: run `npm test` locally to reproduce (see the Test step log)"},
+              {"id": "test-harness", "name": "Test harness (end-to-end)", "job": "e2e", "reportless": true,
+               "failSeverity": "high",
+               "failAction": "fix the failing end-to-end tests or the behaviour they cover; the test harness run has the failed tests, traces and reports"},
+              {"id": "build", "name": "Build (typecheck and bundle)", "job": "build", "reportless": true,
+               "failSeverity": "high",
+               "failAction": "fix the TypeScript or bundling errors: run `npm run build` locally (see the Build step log)"},
+              {"id": "compose", "name": "Docker Compose start and health check", "job": "docker-compose", "reportless": true,
+               "failSeverity": "high",
+               "failAction": "fix why the services do not start or the frontend /health check fails: run `docker compose up --build` locally (see the Build and start services and Check frontend health step logs)"},
               {"id": "project", "name": "Trivy project scan", "job": "trivy-fs"},
               {"id": "backend-image", "name": "Trivy backend image scan", "job": "docker-compose"},
               {"id": "database-image", "name": "Trivy database image scan", "job": "docker-compose"},
@@ -652,7 +749,16 @@ jobs:
                "failAction": "fix the Dockerfile warnings and errors Hadolint reported (see the Lint Dockerfiles step log)"},
               {"id": "checkov", "name": "Checkov Terraform scan", "job": "checkov"},
               {"id": "codeql", "name": "CodeQL", "job": "codeql"},
-              {"id": "zizmor", "name": "zizmor workflow scan", "job": "zizmor"}
+              {"id": "zizmor", "name": "zizmor workflow scan", "job": "zizmor"},
+              {"id": "publish-images", "name": "Publish images to ACR", "job": "on-merge", "reportless": true,
+               "failSeverity": "high",
+               "failAction": "fix the image build or push to ACR (see the on-merge job log)"},
+              {"id": "terraform-dev", "name": "Terraform plan (dev)", "job": "terraform-plan", "reportless": true,
+               "failSeverity": "high",
+               "failAction": "fix the Terraform init, validate or plan error (see the Terraform Plan Dev job log)"},
+              {"id": "terraform-prod", "name": "Terraform plan (prod)", "job": "terraform-plan-prod", "reportless": true,
+               "failSeverity": "high",
+               "failAction": "fix the Terraform init, validate or plan error (see the Terraform Plan Prod job log)"}
             ]
         run: bash .github/scripts/pr-summary.sh collect scans results
 
