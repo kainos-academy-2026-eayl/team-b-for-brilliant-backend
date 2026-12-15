@@ -1,10 +1,10 @@
 import { type Request, type Response, Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import * as z from 'zod';
 import { HttpError } from '../errors/httpError';
 import { registerSchema } from '../schemas/registration';
 import { registerCustomer } from '../services/registration';
 import { createSession } from '../services/sessions';
-import rateLimit from 'express-rate-limit';
 
 const registerLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour

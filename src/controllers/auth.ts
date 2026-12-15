@@ -1,4 +1,5 @@
 import { json, type Request, type Response, Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import {
   type UniqueEmailResult,
@@ -7,7 +8,6 @@ import {
   verifyCredentials,
 } from '../services/auth';
 import { createSession, endSession, getAuthenticatedUserForToken } from '../services/sessions';
-import rateLimit from 'express-rate-limit';
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
