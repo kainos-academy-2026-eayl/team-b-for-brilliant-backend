@@ -553,11 +553,37 @@ jobs:
           username: ${{ secrets.DOCKER_USER }}
           password: ${{ secrets.DOCKER_PAT }}
 
+      # Use Scout's bundled-binary path instead of its GitHub API download, which can return 403.
+      - name: Check out Docker Scout action
+        id: scout-checkout
+        if: steps.docker-login.outcome == 'success' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        continue-on-error: ${{ github.event_name == 'push' }}
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: docker/scout-action
+          ref: 4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1.28.0
+          path: docker-scout-action
+          persist-credentials: false
+
+      - name: Download and verify Docker Scout
+        id: scout-install
+        if: steps.scout-checkout.outcome == 'success'
+        continue-on-error: ${{ github.event_name == 'push' }}
+        working-directory: docker-scout-action
+        run: |
+          set -euo pipefail
+          binary=docker-scout-action_linux_amd64
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+            "https://github.com/docker/scout-action/releases/download/v1.28.0/$binary" -o "$binary"
+          echo "b78bf7d95f4b955dabd17293a0acf38d380fd2c5f3ea5b57bd6a8cb9dbc2959f  $binary" | sha256sum -c -
+          mkdir -p dist
+          mv "$binary" dist/
+
       - name: Docker Scout recommendations
         id: scout-recommendations
-        if: steps.docker-login.outcome == 'success'
+        if: steps.docker-login.outcome == 'success' && steps.scout-install.outcome == 'success'
         continue-on-error: true
-        uses: docker/scout-action@4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1
+        uses: ./docker-scout-action
         with:
           command: recommendations
           image: local://backend
@@ -567,6 +593,8 @@ jobs:
       - name: Report unavailable Scout recommendations
         if: >-
           steps.docker-login.outcome == 'failure' ||
+          steps.scout-checkout.outcome == 'failure' ||
+          steps.scout-install.outcome == 'failure' ||
           steps.scout-recommendations.outcome == 'failure'
         run: |
           echo "::warning::Docker Scout recommendations could not be generated; check the preceding step logs."
@@ -631,8 +659,7 @@ jobs:
           target: database:latest
           baseline: ${{ github.event_name == 'pull_request' && steps.scout-baseline.outputs.database_image || '' }}
 
-      # Scout intermittently returns HTTP 403 within about a second; a genuine finding fails every attempt,
-      # so retry before failing the job.
+      # Retry transient comparison failures before failing the job.
       - name: Docker Scout
         id: docker-scout
         if: >-
@@ -644,7 +671,7 @@ jobs:
             github.event.pull_request.head.repo.full_name == github.repository)
           )
         continue-on-error: true
-        uses: docker/scout-action@4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1
+        uses: ./docker-scout-action
         with:
           command: compare
           image: local://backend
@@ -658,7 +685,7 @@ jobs:
         id: docker-scout-retry-1
         if: steps.docker-scout.outcome == 'failure'
         continue-on-error: true
-        uses: docker/scout-action@4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1
+        uses: ./docker-scout-action
         with:
           command: compare
           image: local://backend
@@ -675,7 +702,7 @@ jobs:
       - name: Docker Scout (retry 2)
         id: docker-scout-retry-2
         if: steps.docker-scout-retry-1.outcome == 'failure'
-        uses: docker/scout-action@4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1
+        uses: ./docker-scout-action
         with:
           command: compare
           image: local://backend
@@ -689,13 +716,16 @@ jobs:
       - name: Record Docker Scout outcome for PR summary
         if: always() && github.event_name != 'push'
         env:
+          SETUP_FAILED: ${{ steps.scout-checkout.outcome == 'failure' || steps.scout-install.outcome == 'failure' }}
           BASELINE: ${{ steps.scout-baseline.outcome }}
           FIRST: ${{ steps.docker-scout.outcome }}
           RETRY_1: ${{ steps.docker-scout-retry-1.outcome }}
           RETRY_2: ${{ steps.docker-scout-retry-2.outcome }}
         run: |
           mkdir -p "$RUNNER_TEMP/scout"
-          if [[ "$FIRST" == success || "$RETRY_1" == success || "$RETRY_2" == success ]]; then
+          if [[ "$SETUP_FAILED" == true ]]; then
+            outcome=failure
+          elif [[ "$FIRST" == success || "$RETRY_1" == success || "$RETRY_2" == success ]]; then
             outcome=success
           elif [[ "$BASELINE" != success || "$FIRST" == skipped ]]; then
             outcome=skipped
