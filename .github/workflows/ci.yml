@@ -38,7 +38,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -73,12 +73,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -111,7 +111,7 @@ jobs:
         id: base-checkout
         if: ${{ !cancelled() && github.event_name == 'pull_request' && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
         continue-on-error: true
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.base.sha }}
@@ -141,7 +141,7 @@ jobs:
         id: test-reports
         if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: backend-test-summary
           path: |
@@ -172,7 +172,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
@@ -181,7 +181,7 @@ jobs:
         id: baseline-checkout
         if: env.BASE_SHA != '' && env.BASE_SHA != '0000000000000000000000000000000000000000'
         continue-on-error: true
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
           ref: ${{ env.BASE_SHA }}
@@ -209,7 +209,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
@@ -256,14 +256,14 @@ jobs:
       # Fork pull requests get a read-only token and cannot upload.
       - name: Upload SARIF to Security tab
         if: always() && github.event.pull_request.head.repo.fork != true && (steps.gate.outcome == 'success' || steps.gate.outcome == 'failure')
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           sarif_file: ${{ runner.temp }}/hadolint-report/hadolint.sarif
           category: hadolint
 
       - name: Upload report for PR summary
         if: always() && github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: scan-hadolint
           path: |
@@ -290,7 +290,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
@@ -307,14 +307,14 @@ jobs:
       # Fork pull requests get a read-only token and cannot upload.
       - name: Upload SARIF to Security tab
         if: github.event.pull_request.head.repo.fork != true
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           sarif_file: ${{ runner.temp }}/checkov/checkov.sarif
           category: checkov
 
       - name: Upload SARIF for PR summary
         if: github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: scan-checkov
           path: ${{ runner.temp }}/checkov/checkov.sarif
@@ -332,12 +332,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: javascript-typescript
           build-mode: none
@@ -351,7 +351,7 @@ jobs:
       # Report-only: findings are tracked in the Security tab rather than failing the build.
       # Fork pull requests get a read-only token and cannot upload.
       - name: Analyze
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           category: codeql
           output: ${{ runner.temp }}/codeql
@@ -359,7 +359,7 @@ jobs:
 
       - name: Upload SARIF for PR summary
         if: github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: scan-codeql
           path: ${{ runner.temp }}/codeql/*.sarif
@@ -377,7 +377,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
@@ -393,14 +393,14 @@ jobs:
 
       - name: Upload SARIF to Security tab
         if: github.event.pull_request.head.repo.fork != true
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           sarif_file: ${{ runner.temp }}/zizmor/zizmor.sarif
           category: zizmor
 
       - name: Upload SARIF for PR summary
         if: github.event_name != 'push' && github.event.pull_request.head.repo.fork != true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: scan-zizmor
           path: ${{ runner.temp }}/zizmor/zizmor.sarif
@@ -457,12 +457,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -474,7 +474,7 @@ jobs:
         run: npm run build
 
       - name: Upload backend build
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: backend-dist
           path: dist/
@@ -512,13 +512,13 @@ jobs:
           done
 
       - name: Checkout backend
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
           path: team-b-for-brilliant-backend
 
       - name: Checkout frontend
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
           repository: kainos-academy-2026-eayl/team-b-for-brilliant-frontend
@@ -526,7 +526,7 @@ jobs:
           path: team-b-for-brilliant-frontend
 
       - name: Download backend build
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: backend-dist
           path: team-b-for-brilliant-backend/dist
@@ -544,7 +544,7 @@ jobs:
           github.event.pull_request.head.repo.full_name == github.repository &&
           github.actor != 'dependabot[bot]')
         continue-on-error: ${{ github.event_name != 'pull_request' }}
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           username: ${{ secrets.DOCKER_USER }}
           password: ${{ secrets.DOCKER_PAT }}
@@ -553,7 +553,7 @@ jobs:
         id: scout-recommendations
         if: steps.docker-login.outcome == 'success'
         continue-on-error: true
-        uses: docker/scout-action@v1
+        uses: docker/scout-action@4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1
         with:
           command: recommendations
           image: local://backend
@@ -575,7 +575,7 @@ jobs:
           (github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
           github.actor != 'dependabot[bot]')
-        uses: azure/login@v3
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -640,7 +640,7 @@ jobs:
             github.event.pull_request.head.repo.full_name == github.repository)
           )
         continue-on-error: true
-        uses: docker/scout-action@v1
+        uses: docker/scout-action@4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1
         with:
           command: compare
           image: local://backend
@@ -654,7 +654,7 @@ jobs:
         id: docker-scout-retry-1
         if: steps.docker-scout.outcome == 'failure'
         continue-on-error: true
-        uses: docker/scout-action@v1
+        uses: docker/scout-action@4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1
         with:
           command: compare
           image: local://backend
@@ -671,7 +671,7 @@ jobs:
       - name: Docker Scout (retry 2)
         id: docker-scout-retry-2
         if: steps.docker-scout-retry-1.outcome == 'failure'
-        uses: docker/scout-action@v1
+        uses: docker/scout-action@4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1
         with:
           command: compare
           image: local://backend
@@ -702,7 +702,7 @@ jobs:
 
       - name: Upload Docker Scout outcome for PR summary
         if: always() && github.event_name != 'push'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: scan-docker-scout
           path: ${{ runner.temp }}/scout/docker-scout.gate
@@ -742,12 +742,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .nvmrc
 
@@ -755,7 +755,7 @@ jobs:
       - name: Download scan reports
         # No artifacts exist when every scan was skipped, for example after a secret scan failure.
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           pattern: scan-*
           path: scans
@@ -803,7 +803,7 @@ jobs:
       - name: Download backend test reports
         id: reports
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: backend-test-summary
           path: test-summary-reports
@@ -827,7 +827,7 @@ jobs:
       - name: Download ZAP result
         if: github.event_name != 'pull_request'
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: zap-result
           path: zap-result
@@ -869,7 +869,7 @@ jobs:
 
       - name: Upload nightly health report
         if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: system-health-report
           path: summary.md
@@ -899,13 +899,13 @@ jobs:
     needs: docker-compose
     steps:
         - name: Checkout backend
-          uses: actions/checkout@v5
+          uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
           with:
             persist-credentials: false
             path: team-b-for-brilliant-backend
 
         - name: Checkout frontend
-          uses: actions/checkout@v5
+          uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
           with:
             persist-credentials: false
             repository: kainos-academy-2026-eayl/team-b-for-brilliant-frontend
@@ -913,7 +913,7 @@ jobs:
             path: team-b-for-brilliant-frontend
 
         - name: Download backend build
-          uses: actions/download-artifact@v7
+          uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
           with:
             name: backend-dist
             path: team-b-for-brilliant-backend/dist
@@ -979,15 +979,15 @@ jobs:
       ENVIRONMENT: prod
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
 
       - name: Log in to Azure
-        uses: azure/login@v3
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -1050,12 +1050,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
 
       - name: Record Terraform version
         id: terraform-version
@@ -1064,7 +1064,7 @@ jobs:
       - name: Confirm merged pull request
         id: merged-pr
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
           script: |
             const pullRequests = await github.paginate(
@@ -1094,7 +1094,7 @@ jobs:
         run: terraform validate
 
       - name: Log in to Azure
-        uses: azure/login@v3
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -1115,7 +1115,7 @@ jobs:
 
       - name: Upload Terraform plan
         if: steps.merged-pr.outputs.result == 'true'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: terraform-dev-plan
           path: |
@@ -1160,18 +1160,18 @@ jobs:
       ENVIRONMENT: dev
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: ${{ needs.terraform-plan.outputs.terraform-version }}
           terraform_wrapper: false
 
       - name: Download Terraform plan
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: terraform-dev-plan
           path: my-infrastructure
@@ -1194,7 +1194,7 @@ jobs:
           cat release.json
 
       - name: Upload release manifest
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: release-manifest
           path: my-infrastructure/release.json
