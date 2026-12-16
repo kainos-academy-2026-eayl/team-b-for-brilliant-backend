@@ -448,7 +448,11 @@ jobs:
           needs.hadolint.result == 'success' &&
           (
             needs.e2e.outputs.result == 'pass' ||
-            (github.actor == 'dependabot[bot]' && needs.e2e.result == 'skipped')
+            (
+              github.event_name == 'pull_request' &&
+              github.event.pull_request.user.id == 49699333 &&
+              needs.e2e.result == 'skipped'
+            )
           )
         )
       )
@@ -502,7 +506,7 @@ jobs:
     steps:
       # Dependabot PRs cannot read repository secrets, so they use throwaway values.
       - name: Generate throwaway secrets for Dependabot
-        if: github.actor == 'dependabot[bot]'
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333
         working-directory: .
         run: |
           for name in JWT_SECRET COOKIE_SECRET; do
