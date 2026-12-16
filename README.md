@@ -128,11 +128,34 @@ and select **Logs** to query `ContainerAppConsoleLogs_CL` and
 `ContainerAppSystemLogs_CL`.
 
 Review the Terraform plan before applying it, especially any changes to the
-existing Container Apps environment. The Postgres container has no persistent
-storage, so replacing or restarting it can lose data. Log ingestion and
-retention can incur charges. Avoid logging sensitive data: the development
-email sender prints verification links and must not be used where those links
-or recipient addresses should remain private.
+existing Container Apps environment. Log ingestion and retention can incur
+charges. Avoid logging sensitive data: the development email sender prints
+verification links and must not be used where those links or recipient
+addresses should remain private.
+
+## Azure databases
+
+Each environment's backend uses its own Azure Database for PostgreSQL Flexible
+Server, which keeps data across deployments and restarts:
+
+| Environment | Server | Database |
+|---|---|---|
+| dev | `psql-team-b-brilliant-dev` | `brilliant_dev` |
+| prod | `psql-team-b-brilliant-prod` | `brilliant_prod` |
+
+The servers are created by the separate, manually applied Terraform root in
+[`my-infrastructure/persistent-data/`](my-infrastructure/persistent-data/README.md).
+CI never applies it. The backend reads its connection string from the
+`database-url` secret in its Key Vault (`kv-brilliant-be-<env>`).
+
+`persistent_database_environments` in `my-infrastructure/variables.tf` lists the
+environments that use their Flexible Server. Environments not in the list still
+run the temporary `db` sidecar container, which has no persistent storage and
+loses its data on every new revision.
+
+Schema changes are not yet applied automatically. Until the pipeline runs
+`prisma migrate deploy`, apply new migrations to each Flexible Server by hand.
+`db/init/01-init.sql` now only builds the local Docker Compose and CI databases.
 
 ## Admin product editor API
 

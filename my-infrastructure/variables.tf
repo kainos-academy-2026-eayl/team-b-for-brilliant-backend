@@ -83,3 +83,9 @@ variable "database_image" {
   description = "Database image repository and tag, for example database:v1."
   type        = string
 }
+
+variable "persistent_database_environments" {
+  description = "Environments whose backend uses its Azure PostgreSQL Flexible Server instead of the db sidecar container."
+  type        = set(string)
+  default     = ["dev"]
+}
