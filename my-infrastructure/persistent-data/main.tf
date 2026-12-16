@@ -13,7 +13,8 @@ data "azurerm_resource_group" "backend" {
 }
 
 resource "azurerm_postgresql_flexible_server" "data" {
-    #checkov:skip=CKV_AZURE_136:Accepted 16 Dec 2026 (decision 3). Cost; 7-day point-in-time restore in UK South is enough for this project.
+  #checkov:skip=CKV_AZURE_136:Accepted 16 Dec 2026 (decision 3). Cost; 7-day point-in-time restore in UK South is enough for this project.
+  #checkov:skip=CKV2_AZURE_57:Accepted 16 Dec 2026 (decision 2). The Container Apps environments have no VNet, so a private endpoint is not possible yet; TLS is enforced, access is firewall-restricted and each environment uses its own role. Revisit with private networking.
   name                          = local.server_name
   resource_group_name           = data.azurerm_resource_group.backend.name
   location                      = data.azurerm_resource_group.backend.location
@@ -54,6 +55,7 @@ resource "azurerm_postgresql_flexible_server_database" "app" {
 
 # Same as the portal checkbox "Allow public access from any Azure service within Azure to this server".
 resource "azurerm_postgresql_flexible_server_firewall_rule" "azure_services" {
+  #checkov:skip=CKV2_AZURE_26:Accepted 16 Dec 2026 (decision 2). The backend Container Apps have no VNet or fixed outbound IP, so they reach the server through "Allow Azure services"; TLS is enforced and each environment uses its own role with a strong password.
   name             = "AllowAllAzureServicesAndResourcesWithinAzureIps"
   server_id        = azurerm_postgresql_flexible_server.data.id
   start_ip_address = "0.0.0.0"
