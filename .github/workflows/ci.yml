@@ -898,28 +898,36 @@ jobs:
             path: team-b-for-brilliant-backend/dist
 
         - name: AZ Login
+          env:
+            AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+            AZURE_SECRET: ${{ secrets.AZURE_SECRET }}
+            AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+            SUBSCRIPTION_ID: ${{ secrets.SUBSCRIPTION_ID }}
           run: |
             az login --service-principal \
-              --username ${{ secrets.AZURE_CLIENT_ID }} \
-              --password ${{ secrets.AZURE_SECRET }} \
-              --tenant ${{ secrets.AZURE_TENANT_ID }} \
-              --subscription ${{ secrets.SUBSCRIPTION_ID }}
+              --username "$AZURE_CLIENT_ID" \
+              --password "$AZURE_SECRET" \
+              --tenant "$AZURE_TENANT_ID" \
+              --subscription "$SUBSCRIPTION_ID"
         
         - name: Log in to ACR
-          run: |
-            az acr login --name ${{ vars.ACR_LOGIN_NAME }}
+          env:
+            ACR_LOGIN_NAME: ${{ vars.ACR_LOGIN_NAME }}
+          run: az acr login --name "$ACR_LOGIN_NAME"
 
         - name: Build and start services
           working-directory: team-b-for-brilliant-backend
           env:
             JWT_SECRET: ${{ secrets.JWT_SECRET }}
             COOKIE_SECRET: ${{ secrets.COOKIE_SECRET }}
+            ACR_LOGIN_NAME: ${{ vars.ACR_LOGIN_NAME }}
+            IMAGE_TAG: ${{ github.sha }}
           run: |
             docker compose up --build --wait --wait-timeout 120
-            docker tag "$(docker compose images --quiet backend)" ${{ vars.ACR_LOGIN_NAME }}/backend:${{ github.sha }}
-            docker push ${{ vars.ACR_LOGIN_NAME }}/backend:${{ github.sha }}
-            docker tag "$(docker compose images --quiet db)" ${{ vars.ACR_LOGIN_NAME }}/database:${{ github.sha }}
-            docker push ${{ vars.ACR_LOGIN_NAME }}/database:${{ github.sha }}
+            docker tag "$(docker compose images --quiet backend)" "$ACR_LOGIN_NAME/backend:$IMAGE_TAG"
+            docker push "$ACR_LOGIN_NAME/backend:$IMAGE_TAG"
+            docker tag "$(docker compose images --quiet db)" "$ACR_LOGIN_NAME/database:$IMAGE_TAG"
+            docker push "$ACR_LOGIN_NAME/database:$IMAGE_TAG"
 
   terraform-plan-prod:
     name: Terraform Plan Prod
@@ -1076,8 +1084,9 @@ jobs:
           subscription-id: ${{ secrets.SUBSCRIPTION_ID }}
 
       - name: Log in to ACR
-        run: |
-            az acr login --name ${{ vars.ACR_LOGIN_NAME }}
+        env:
+          ACR_LOGIN_NAME: ${{ vars.ACR_LOGIN_NAME }}
+        run: az acr login --name "$ACR_LOGIN_NAME"
 
       - name: Resolve newest ACR images
         env:
