@@ -91,7 +91,9 @@ jobs:
 
       - name: Log in to ACR
         if: inputs.rollback_tag != ''
-        run: az acr login --name "${{ vars.ACR_LOGIN_NAME }}"
+        env:
+          REGISTRY: ${{ vars.ACR_LOGIN_NAME }}
+        run: az acr login --name "$REGISTRY"
 
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2
         if: inputs.rollback_tag != ''
@@ -273,7 +275,9 @@ jobs:
           subscription-id: ${{ secrets.SUBSCRIPTION_ID }}
 
       - name: Log in to ACR
-        run: az acr login --name "${{ vars.ACR_LOGIN_NAME }}"
+        env:
+          REGISTRY: ${{ vars.ACR_LOGIN_NAME }}
+        run: az acr login --name "$REGISTRY"
 
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2
 
