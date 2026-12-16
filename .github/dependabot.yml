@@ -57,7 +57,7 @@ updates:
     labels: []
 
   - package-ecosystem: terraform
-    directory: /prod-infrastructure
+    directory: /my-infrastructure/persistent-data
     schedule:
       interval: weekly
       day: monday
