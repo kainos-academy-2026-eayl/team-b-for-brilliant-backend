@@ -21,7 +21,7 @@ RUN npm ci
 COPY dist ./dist
 COPY prisma.config.ts ./
 COPY prisma ./prisma
-COPY public ./public
+ADD public ./public
 # Prisma's optional peer dependency can retain TypeScript, but dist is already built.
 # npm is only needed to install dependencies; removing it drops its bundled packages (e.g. tar).
 RUN npm prune --omit=dev \
