@@ -30,10 +30,7 @@ on:
 
 run-name: "Promote to Prod: ${{ inputs.action }}${{ inputs.release_name && format(' - {0}', inputs.release_name) || '' }}${{ inputs.rollback_tag && format(' - rollback to {0}', inputs.rollback_tag) || '' }}"
 
-permissions:
-  contents: read
-  actions: read
-  id-token: write
+permissions: {}
 
 concurrency:
   group: terraform-backend-prod
@@ -58,6 +55,10 @@ jobs:
     name: Terraform Plan Prod
     if: inputs.action == 'plan'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     steps:
       - name: Validate release source
         env:
@@ -198,6 +199,10 @@ jobs:
     name: Terraform Apply Prod
     if: inputs.action == 'apply'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     steps:
       - name: Validate plan run
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
