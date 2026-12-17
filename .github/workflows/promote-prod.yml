@@ -299,6 +299,39 @@ jobs:
             echo "::error::Release name '$RELEASE_NAME' is already used; choose another"; exit 1
           fi
 
+      # Apply committed Prisma migrations to prod before the new backend is deployed, so it never starts against an older schema.
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply database migrations
+        env:
+          DATA_RESOURCE_GROUP: rg-brilliant-backend-prod
+          DATABASE_SERVER: psql-team-b-brilliant-prod
+          KEY_VAULT: kv-brilliant-be-prod
+        run: |
+          set -euo pipefail
+          DATABASE_URL=$(az keyvault secret show --vault-name "$KEY_VAULT" --name database-url --query value -o tsv)
+          echo "::add-mask::$DATABASE_URL"
+          export DATABASE_URL
+          # GitHub-hosted runners aren't guaranteed to match "Allow Azure services", so open the firewall to this runner only.
+          # The server's Delete lock also blocks deleting its firewall rules, so reuse one rule and close it afterwards
+          # by pointing it at 192.0.2.1 (reserved for documentation, never a real host).
+          ip=$(curl -fsS https://api.ipify.org)
+          rule="ci-migrations"
+          closed_ip="192.0.2.1"
+          set_rule() {
+            az postgres flexible-server firewall-rule create -g "$DATA_RESOURCE_GROUP" -s "$DATABASE_SERVER" \
+              -n "$rule" --start-ip-address "$1" --end-ip-address "$1" -o none
+          }
+          trap 'set_rule "$closed_ip" || echo "::warning::Could not close firewall rule $rule on $DATABASE_SERVER; set it to $closed_ip in the portal."' EXIT
+          set_rule "$ip"
+          npx prisma migrate deploy
+
       - name: Apply the reviewed plan
         working-directory: my-infrastructure
         run: terraform apply -input=false -lock-timeout=5m tfplan
