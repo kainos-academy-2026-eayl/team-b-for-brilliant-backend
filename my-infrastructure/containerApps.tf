@@ -1,3 +1,6 @@
+locals {
+  use_database_sidecar = !contains(var.persistent_database_environments, var.environment)
+}
 resource "azurerm_container_app" "backend" {
   name                         = "ca-brilliant-backend-${var.environment}"
   container_app_environment_id = azurerm_container_app_environment.backend.id
@@ -27,10 +30,13 @@ resource "azurerm_container_app" "backend" {
     key_vault_secret_id = "${azurerm_key_vault.backend.vault_uri}secrets/jwt-secret"
   }
 
-  secret {
-    name                = "postgres-password"
-    identity            = azurerm_user_assigned_identity.apps.id
-    key_vault_secret_id = "${azurerm_key_vault.backend.vault_uri}secrets/postgres-password"
+  dynamic "secret" {
+    for_each = local.use_database_sidecar ? [1] : []
+    content {
+      name                = "postgres-password"
+      identity            = azurerm_user_assigned_identity.apps.id
+      key_vault_secret_id = "${azurerm_key_vault.backend.vault_uri}secrets/postgres-password"
+    }
   }
 
   template {
@@ -69,27 +75,29 @@ resource "azurerm_container_app" "backend" {
     min_replicas = 1
     max_replicas = 1
 
-    # Keep the existing backend container block here, unchanged.
+    # Only environments not yet on their Flexible Server keep the Postgres sidecar.
+    dynamic "container" {
+      for_each = local.use_database_sidecar ? [1] : []
+      content {
+        name   = "db"
+        image  = "${data.azurerm_container_registry.main.login_server}/${var.database_image}"
+        cpu    = 0.25
+        memory = "0.5Gi"
 
-    container {
-      name   = "db"
-      image  = "${data.azurerm_container_registry.main.login_server}/${var.database_image}"
-      cpu    = 0.25
-      memory = "0.5Gi"
+        env {
+          name  = "POSTGRES_USER"
+          value = "dev"
+        }
 
-      env {
-        name  = "POSTGRES_USER"
-        value = "dev"
-      }
+        env {
+          name  = "POSTGRES_DB"
+          value = "app_dev"
+        }
 
-      env {
-        name  = "POSTGRES_DB"
-        value = "app_dev"
-      }
-
-      env {
-        name        = "POSTGRES_PASSWORD"
-        secret_name = "postgres-password"
+        env {
+          name        = "POSTGRES_PASSWORD"
+          secret_name = "postgres-password"
+        }
       }
     }
   }
