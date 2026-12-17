@@ -1231,6 +1231,42 @@ jobs:
       - name: Initialize Terraform
         run: terraform init -input=false -backend-config=use_cli=false -backend-config=env/${ENVIRONMENT}.backend.hcl -lockfile=readonly
 
+      # Apply committed Prisma migrations before the new backend is deployed, so it never starts against an older schema.
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install dependencies
+        working-directory: .
+        run: npm ci
+
+      - name: Log in to Azure
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.SUBSCRIPTION_ID }}
+
+      - name: Apply database migrations
+        working-directory: .
+        env:
+          DATA_RESOURCE_GROUP: rg-brilliant-backend-dev
+          DATABASE_SERVER: psql-team-b-brilliant-dev
+          KEY_VAULT: kv-brilliant-be-dev
+        run: |
+          set -euo pipefail
+          DATABASE_URL=$(az keyvault secret show --vault-name "$KEY_VAULT" --name database-url --query value -o tsv)
+          echo "::add-mask::$DATABASE_URL"
+          export DATABASE_URL
+          # GitHub-hosted runners aren't guaranteed to match "Allow Azure services", so open the firewall to this runner only.
+          ip=$(curl -fsS https://api.ipify.org)
+          rule="ci-$GITHUB_RUN_ID"
+          az postgres flexible-server firewall-rule create -g "$DATA_RESOURCE_GROUP" -s "$DATABASE_SERVER" \
+            -n "$rule" --start-ip-address "$ip" --end-ip-address "$ip" -o none
+          trap 'az postgres flexible-server firewall-rule delete -g "$DATA_RESOURCE_GROUP" -s "$DATABASE_SERVER" -n "$rule" --yes -o none' EXIT
+          npx prisma migrate deploy
+
       - name: Apply Terraform plan
         run: terraform apply -input=false -lock-timeout=5m tfplan
 
