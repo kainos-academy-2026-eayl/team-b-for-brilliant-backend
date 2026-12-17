@@ -790,6 +790,8 @@ jobs:
 
       - name: Download backend test reports
         id: reports
+        # lint-test is skipped (and uploads nothing) when the secret scan fails.
+        if: needs.lint-test.result != 'skipped'
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:

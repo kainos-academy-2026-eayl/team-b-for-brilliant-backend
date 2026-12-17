@@ -1,0 +1,11 @@
+title = "Backend Gitleaks config"
+
+[extend]
+useDefault = true
+
+# Only this exact value in this file is allowed, so any other secret or JWT is still reported.
+[allowlist]
+description = "Unsigned (alg=none) JWT used as a forged-token fixture in the auth tests"
+condition = "AND"
+paths = ['''^tests/authLifecycle\.test\.ts$''']
+regexes = ['''eyJhbGciOiJub25lIn0\.eyJzdWIiOiJjdXN0b21lci0xIn0\.''']
