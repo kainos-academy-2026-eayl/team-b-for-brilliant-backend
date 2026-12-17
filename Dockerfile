@@ -8,6 +8,7 @@ RUN apt-get update \
     util-linux mount libmount1 libsmartcols1 bsdutils libblkid1 libuuid1 zlib1g libzstd1 \
     libpam0g libpam-modules libpam-modules-bin libpam-runtime \
     libc6 libc-bin \
+    passwd login \
     && rm -rf /var/lib/apt/lists/*
 
 RUN npm install --global --no-audit --no-fund npm@11.21.3
