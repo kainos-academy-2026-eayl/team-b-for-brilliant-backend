@@ -153,9 +153,21 @@ environments that use their Flexible Server. Environments not in the list still
 run the temporary `db` sidecar container, which has no persistent storage and
 loses its data on every new revision.
 
-Schema changes are not yet applied automatically. Until the pipeline runs
-`prisma migrate deploy`, apply new migrations to each Flexible Server by hand.
-`db/init/01-init.sql` now only builds the local Docker Compose and CI databases.
+Schema changes are applied automatically with `prisma migrate deploy`:
+
+- **dev:** in Backend CI's **Terraform Apply Dev**, after every merge to `main`
+- **prod:** in **Promote to Prod**'s apply job, using the migrations from the promoted commit
+
+Both run before the new backend is deployed, so migrations must be backward
+compatible: add first, remove later. Rolling back code does not roll back
+migrations. `db/init/01-init.sql` now only builds the local Docker Compose and CI
+databases.
+
+The migrate step opens a firewall rule, `ci-migrations`, for the GitHub runner
+and closes it afterwards by pointing it at `192.0.2.1`. It isn't deleted, because
+each server's **Delete** lock also blocks deleting its firewall rules. If a run
+shows the warning "Could not close firewall rule", set `ci-migrations` to
+`192.0.2.1` by hand.
 
 ## Admin product editor API
 

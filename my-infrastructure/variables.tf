@@ -87,5 +87,5 @@ variable "database_image" {
 variable "persistent_database_environments" {
   description = "Environments whose backend uses its Azure PostgreSQL Flexible Server instead of the db sidecar container."
   type        = set(string)
-  default     = ["dev"]
+  default     = ["dev", "prod"]
 }
